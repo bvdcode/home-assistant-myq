@@ -214,6 +214,9 @@
     "command_failed": {
       "message": "Il comando MyQ per la porta del garage non è riuscito."
     },
+    "setting_permission_denied": {
+      "message": "Questo account MyQ non è autorizzato a modificare questa impostazione. MyQ consente solo al proprietario di modificare le impostazioni dell'apriporta."
+    },
     "camera_image_failed": {
       "message": "Impossibile recuperare un’immagine dalla telecamera MyQ."
     },

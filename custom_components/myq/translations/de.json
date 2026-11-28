@@ -214,6 +214,9 @@
     "command_failed": {
       "message": "Der MyQ-Befehl für das Garagentor ist fehlgeschlagen."
     },
+    "setting_permission_denied": {
+      "message": "Dieses MyQ-Konto darf diese Einstellung nicht ändern. MyQ erlaubt nur dem Eigentümer, Einstellungen des Torantriebs zu ändern."
+    },
     "camera_image_failed": {
       "message": "Das Standbild der MyQ-Kamera konnte nicht abgerufen werden."
     },

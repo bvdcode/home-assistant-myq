@@ -45,3 +45,13 @@ Supported settings appear under **Configuration** on the opener’s device page.
 The integration checks supported settings at startup. It rereads settings every
 12 hours and after a change from Home Assistant. Door movement uses a separate
 polling schedule.
+
+Only the Owner of a MyQ account can read or change opener settings. When the
+integration is signed in to a Co-Owner account, MyQ refuses settings requests
+with HTTP 403. Door control, status and other entities keep working. The
+integration logs one warning per opener, stops requesting the refused settings
+until the integration is reloaded, and does not create their entities. Settings
+entities left over from an Owner sign-in show as unavailable. Changing a setting
+from a Co-Owner account fails with an error that the Owner is required. This
+does not ask you to sign in again. To manage these settings in Home Assistant,
+sign in with the Owner account.

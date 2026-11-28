@@ -214,6 +214,9 @@
     "command_failed": {
       "message": "El comando de MyQ para la puerta de garaje ha fallado."
     },
+    "setting_permission_denied": {
+      "message": "Esta cuenta de MyQ no tiene permiso para cambiar este ajuste. MyQ solo permite al propietario cambiar los ajustes del abridor."
+    },
     "camera_image_failed": {
       "message": "No se pudo obtener la imagen de la cámara MyQ."
     },

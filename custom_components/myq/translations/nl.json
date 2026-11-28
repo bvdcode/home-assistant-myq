@@ -214,6 +214,9 @@
     "command_failed": {
       "message": "De MyQ-opdracht voor de garagedeur is mislukt."
     },
+    "setting_permission_denied": {
+      "message": "Dit MyQ-account mag deze instelling niet wijzigen. MyQ staat alleen de eigenaar toe om instellingen van de opener te wijzigen."
+    },
     "camera_image_failed": {
       "message": "De momentopname van de MyQ-camera kon niet worden opgehaald."
     },

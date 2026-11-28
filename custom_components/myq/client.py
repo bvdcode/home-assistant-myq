@@ -23,7 +23,12 @@ from .const import (
     USER_AGENT,
 )
 from .discovery import parse_garage_door, parse_light
-from .exceptions import MyQApiError, MyQAuthenticationError, MyQUnsupportedDeviceError
+from .exceptions import (
+    MyQApiError,
+    MyQAuthenticationError,
+    MyQPermissionError,
+    MyQUnsupportedDeviceError,
+)
 from .keypad_state import KeypadPower
 from .keypad_wake import async_wake_keypad
 from .models import GarageDoor, MyQAccount, MyQCamera, MyQDevices, MyQLight
@@ -32,6 +37,13 @@ from .opener_settings import REMOTE_TYPES, OpenerSetting
 from .request_limits import RequestCooldown
 
 type HeadersFn = Callable[[str], dict[str, str]]
+
+# 401 means the sign-in is no longer valid. 403 means a valid sign-in lacks access, for
+# example a Co-Owner reading opener settings that MyQ reserves for the Owner.
+_REJECTIONS: dict[int, type[MyQApiError | MyQAuthenticationError]] = {
+    401: MyQAuthenticationError,
+    403: MyQPermissionError,
+}
 
 
 class MyQClient:
@@ -325,8 +337,8 @@ class MyQClient:
                     problem = None
                 if isinstance(problem, dict) and problem.get("code") == "400.003":
                     raise MyQUnsupportedDeviceError("Device does not support this operation")
-            if response.status in {401, 403}:
-                raise MyQAuthenticationError(f"MyQ returned HTTP {response.status}")
+            if (rejection := _REJECTIONS.get(response.status)) is not None:
+                raise rejection(f"MyQ returned HTTP {response.status}")
             if response.status >= (300 if allow_redirects is False else 400):
                 raise MyQApiError(f"MyQ returned HTTP {response.status}")
             return body

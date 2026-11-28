@@ -76,8 +76,10 @@ restrictions on token exchange or device API access.
 
 The password is used only during sign-in and is not stored. Home Assistant
 stores the issued OAuth tokens in the config entry and refreshes them
-automatically. If MyQ rejects token refresh or account access, Home Assistant
-requests reauthentication.
+automatically. If MyQ rejects token refresh or the saved sign-in, Home Assistant
+requests reauthentication. Co-Owner accounts can control doors but cannot read
+or change [opener settings](docs/garage-doors.md#opener-settings). Those
+entities stay unavailable, and this does not trigger reauthentication.
 
 ## Alarmo
 

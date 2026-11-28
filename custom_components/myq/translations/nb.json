@@ -214,6 +214,9 @@
     "command_failed": {
       "message": "MyQ-kommandoen for garasjeporten mislyktes."
     },
+    "setting_permission_denied": {
+      "message": "Denne MyQ-kontoen har ikke tillatelse til å endre denne innstillingen. MyQ lar bare eieren endre innstillinger for portåpneren."
+    },
     "camera_image_failed": {
       "message": "Kunne ikke hente et øyeblikksbilde fra MyQ-kameraet."
     },

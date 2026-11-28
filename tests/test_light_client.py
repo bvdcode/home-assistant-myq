@@ -13,6 +13,7 @@ from custom_components.myq.discovery import parse_light
 from custom_components.myq.exceptions import (
     MyQApiError,
     MyQAuthenticationError,
+    MyQPermissionError,
     MyQRateLimitError,
 )
 from custom_components.myq.models import MyQLight
@@ -177,7 +178,7 @@ async def test_light_identifiers_cannot_change_the_command_path() -> None:
 
 @pytest.mark.parametrize(
     ("status", "expected"),
-    [(401, MyQAuthenticationError), (403, MyQAuthenticationError), (500, MyQApiError)],
+    [(401, MyQAuthenticationError), (403, MyQPermissionError), (500, MyQApiError)],
 )
 async def test_light_command_http_errors_are_propagated(
     status: int, expected: type[MyQApiError] | type[MyQAuthenticationError]

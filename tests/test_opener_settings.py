@@ -4,9 +4,10 @@ from typing import cast
 from unittest.mock import MagicMock, call, patch
 
 import pytest
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.setup import async_setup_component
@@ -17,6 +18,7 @@ from custom_components.myq.coordinator import MyQDataUpdateCoordinator
 from custom_components.myq.exceptions import (
     MyQApiError,
     MyQAuthenticationError,
+    MyQPermissionError,
     MyQRateLimitError,
     MyQUnsupportedDeviceError,
 )
@@ -329,4 +331,126 @@ async def test_returning_door_recovers_missed_settings_only(hass: HomeAssistant)
     await runtime.coordinator.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
     client.async_read_opener_setting.assert_not_awaited()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_forbidden_settings_stay_unavailable_without_reauthentication(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    other = replace(DOOR, serial_number="owned")
+    client = MagicMock(spec=MyQClient)
+    client.async_get_devices.return_value = MyQDevices((DOOR, other))
+
+    def read(door: object, setting: OpenerSetting) -> int | None:
+        if door == DOOR:
+            raise MyQPermissionError("MyQ returned HTTP 403")
+        return 90 if setting is OpenerSetting.LIGHT_TIMER else None
+
+    client.async_read_opener_setting.side_effect = read
+    entry = _entry()
+    entry.add_to_hass(hass)
+    with patch("custom_components.myq.MyQClient", return_value=client):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    settings = cast(MyQRuntimeData, entry.runtime_data).settings
+    assert settings.last_update_success
+    assert settings.data == {("owned", OpenerSetting.LIGHT_TIMER): 90}
+    reg = er.async_get(hass)
+    assert reg.async_get_entity_id("number", DOMAIN, "owned_lighttimer")
+    for setting in OpenerSetting:
+        platform = (
+            "switch"
+            if setting in (OpenerSetting.LOCK_MODE, OpenerSetting.MOTION_LIGHT)
+            else "number"
+        )
+        unique_id = f"{DOOR.serial_number}_{setting.value}"
+        assert reg.async_get_entity_id(platform, DOMAIN, unique_id) is None
+    warnings = [r for r in caplog.records if r.levelname == "WARNING" and "HTTP 403" in r.message]
+    assert len(warnings) == 1 and DOOR.name in warnings[0].message
+
+    client.async_read_opener_setting.reset_mock()
+    with patch("custom_components.myq.settings_coordinator.monotonic", return_value=10**9):
+        await settings.async_refresh()
+    assert all(c.args[0] == other for c in client.async_read_opener_setting.await_args_list)
+    assert len(client.async_read_opener_setting.await_args_list) == len(OpenerSetting)
+    assert entry.state is ConfigEntryState.LOADED
+    assert not list(entry.async_get_active_flows(hass, {SOURCE_REAUTH}))
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_only_forbidden_settings_return_empty_data(hass: HomeAssistant) -> None:
+    client = MagicMock(spec=MyQClient)
+    entry = _entry()
+    doors = MyQDataUpdateCoordinator(hass, entry, client)
+    doors.data = {DOOR.serial_number: DOOR}
+    settings = OpenerSettingsCoordinator(hass, entry, doors)
+    settings.data[(DOOR.serial_number, OpenerSetting.TIME_TO_CLOSE)] = 7
+    client.async_read_opener_setting.side_effect = MyQPermissionError("MyQ returned HTTP 403")
+    with patch.object(type(entry), "async_start_reauth_if_available") as reauth:
+        await settings.async_refresh()
+    reauth.assert_not_called()
+    assert settings.last_update_success
+    assert settings.data == {}
+    assert len(client.async_read_opener_setting.await_args_list) == len(OpenerSetting)
+
+
+async def test_forbidden_readback_makes_entity_unavailable(hass: HomeAssistant) -> None:
+    assert await async_setup_component(hass, "homeassistant", {})
+    client = MagicMock(spec=MyQClient)
+    client.async_get_devices.return_value = MyQDevices((DOOR,))
+    client.async_read_opener_setting.side_effect = lambda door, setting: (
+        5 if setting is OpenerSetting.TIME_TO_CLOSE else None
+    )
+    entry = _entry()
+    entry.add_to_hass(hass)
+    with patch("custom_components.myq.MyQClient", return_value=client):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    settings = cast(MyQRuntimeData, entry.runtime_data).settings
+    timer = er.async_get(hass).async_get_entity_id(
+        "number", DOMAIN, f"{DOOR.serial_number}_timetoclose"
+    )
+    assert timer
+    client.async_read_opener_setting.side_effect = MyQPermissionError("MyQ returned HTTP 403")
+    await hass.services.async_call(
+        "homeassistant", "update_entity", {"entity_id": timer}, blocking=True
+    )
+    assert hass.states.is_state(timer, "unavailable")
+
+    client.async_read_opener_setting.reset_mock()
+    with patch("custom_components.myq.settings_coordinator.monotonic", return_value=10**9):
+        await settings.async_refresh()
+    assert OpenerSetting.TIME_TO_CLOSE not in {
+        c.args[1] for c in client.async_read_opener_setting.await_args_list
+    }
+    assert entry.state is ConfigEntryState.LOADED
+    assert not list(entry.async_get_active_flows(hass, {SOURCE_REAUTH}))
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_forbidden_write_explains_owner_requirement(hass: HomeAssistant) -> None:
+    client = MagicMock(spec=MyQClient)
+    client.async_get_devices.return_value = MyQDevices((DOOR,))
+    client.async_read_opener_setting.side_effect = lambda door, setting: (
+        5 if setting is OpenerSetting.TIME_TO_CLOSE else None
+    )
+    client.async_write_opener_setting.side_effect = MyQPermissionError("MyQ returned HTTP 403")
+    entry = _entry()
+    entry.add_to_hass(hass)
+    with patch("custom_components.myq.MyQClient", return_value=client):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    timer = er.async_get(hass).async_get_entity_id(
+        "number", DOMAIN, f"{DOOR.serial_number}_timetoclose"
+    )
+    assert timer
+    with pytest.raises(HomeAssistantError) as error:
+        await hass.services.async_call(
+            "number", "set_value", {"entity_id": timer, "value": 7}, blocking=True
+        )
+    assert error.value.translation_key == "setting_permission_denied"
+    state = hass.states.get(timer)
+    assert state and float(state.state) == 5
+    assert entry.state is ConfigEntryState.LOADED
+    assert not list(entry.async_get_active_flows(hass, {SOURCE_REAUTH}))
     assert await hass.config_entries.async_unload(entry.entry_id)

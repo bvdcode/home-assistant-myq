@@ -17,6 +17,7 @@ from .exceptions import (
     MyQApiError,
     MyQAuthenticationError,
     MyQError,
+    MyQPermissionError,
     MyQRateLimitError,
     MyQUnsupportedDeviceError,
 )
@@ -48,6 +49,9 @@ class OpenerSettingsCoordinator(DataUpdateCoordinator[SettingsData]):
         self.doors = doors
         self.data = {}
         self._unsupported: set[SettingKey] = set()
+        # Reads the account may not perform (myQ reserves settings for the Owner). Kept for the
+        # entry's lifetime; reauthenticating with another account reloads the entry.
+        self._forbidden: set[SettingKey] = set()
         self._remaining: list[SettingKey] = []
         self._deferred: set[SettingKey] = set()
         self._next_full_scan = 0.0
@@ -95,7 +99,7 @@ class OpenerSettingsCoordinator(DataUpdateCoordinator[SettingsData]):
         for key in pending:
             self._deferred.discard(key)
             door = doors.get(key[0])
-            if door is None or key in self._unsupported:
+            if door is None or key in self._unsupported or key in self._forbidden:
                 continue
             if door.online is False:
                 self._deferred.add(key)
@@ -139,6 +143,9 @@ class OpenerSettingsCoordinator(DataUpdateCoordinator[SettingsData]):
                 except MyQUnsupportedDeviceError:
                     self._unsupported.add(key)
                     value = None
+                except MyQPermissionError:
+                    self._forbid(doors[serial], setting)
+                    value = None
                 except (ClientError, MyQError, TimeoutError) as error:
                     _LOGGER.debug("Could not read %s: %s", setting.value, error)
                     value = None
@@ -149,6 +156,20 @@ class OpenerSettingsCoordinator(DataUpdateCoordinator[SettingsData]):
             self._remaining = []
             self.update_interval = timedelta(seconds=max(1, self._next_full_scan - monotonic()))
             return values
+
+    def _forbid(self, door: GarageDoor, setting: OpenerSetting) -> None:
+        """Stop reading a setting the account may not access, warning once per opener."""
+        serial = door.serial_number
+        if not any(key[0] == serial for key in self._forbidden):
+            _LOGGER.warning(
+                "The MyQ account is not allowed to read opener settings for %s (HTTP 403). "
+                "MyQ only allows the Owner to read or change opener settings, so they will "
+                "be unavailable for Co-Owner accounts",
+                door.name,
+            )
+        else:
+            _LOGGER.debug("Not allowed to read %s for %s", setting.value, door.name)
+        self._forbidden.add((serial, setting))
 
     async def async_write(
         self, door: GarageDoor, setting: OpenerSetting, value: int | bool
@@ -187,7 +208,9 @@ class OpenerSettingsCoordinator(DataUpdateCoordinator[SettingsData]):
             door = refreshed
         try:
             value = await self.doors.client.async_read_opener_setting(door, setting)
-        except ClientError, MyQError, TimeoutError:
+        except (ClientError, MyQError, TimeoutError) as error:
+            if isinstance(error, MyQPermissionError):
+                self._forbid(door, setting)
             self.data.pop(key, None)
             self.async_update_listeners()
             raise

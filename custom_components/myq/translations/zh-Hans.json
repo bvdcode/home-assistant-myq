@@ -214,6 +214,9 @@
     "command_failed": {
       "message": "MyQ 车库门命令执行失败。"
     },
+    "setting_permission_denied": {
+      "message": "此 MyQ 账户无权更改此设置。MyQ 仅允许所有者更改开门器设置。"
+    },
     "camera_image_failed": {
       "message": "无法获取 MyQ 摄像头的快照。"
     },

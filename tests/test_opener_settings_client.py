@@ -7,7 +7,12 @@ import pytest
 from aiohttp import ClientSession
 
 from custom_components.myq.client import MyQClient
-from custom_components.myq.exceptions import MyQApiError, MyQUnsupportedDeviceError
+from custom_components.myq.exceptions import (
+    MyQApiError,
+    MyQAuthenticationError,
+    MyQPermissionError,
+    MyQUnsupportedDeviceError,
+)
 from custom_components.myq.opener_settings import OpenerSetting
 
 from .http import FakeResponse, FakeSession
@@ -83,3 +88,23 @@ async def test_support_errors_and_remote_accessories() -> None:
     assert OpenerSetting.MOTION_LIGHT.read({"enable_pir_control": False}) is False
     with pytest.raises(MyQApiError):
         OpenerSetting.TIME_TO_CLOSE.read({"time_to_close_setting": 30})
+
+
+async def test_forbidden_settings_are_not_authentication_failures() -> None:
+    session = FakeSession(
+        request_responses=[
+            FakeResponse("", status=403),
+            FakeResponse("", status=403),
+            FakeResponse("", status=401),
+        ]
+    )
+    auth = MagicMock()
+    auth.async_access_token = AsyncMock(return_value="access")
+    client = MyQClient(cast(ClientSession, session), auth)
+    with pytest.raises(MyQPermissionError) as read_error:
+        await client.async_read_opener_setting(DOOR, OpenerSetting.LIGHT_TIMER)
+    assert not isinstance(read_error.value, MyQAuthenticationError)
+    with pytest.raises(MyQPermissionError):
+        await client.async_write_opener_setting(DOOR, OpenerSetting.LIGHT_TIMER, 150)
+    with pytest.raises(MyQAuthenticationError):
+        await client.async_read_opener_setting(DOOR, OpenerSetting.LIGHT_TIMER)

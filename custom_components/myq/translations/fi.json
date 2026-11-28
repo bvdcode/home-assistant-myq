@@ -214,6 +214,9 @@
     "command_failed": {
       "message": "MyQ-autotallin oven komento epäonnistui."
     },
+    "setting_permission_denied": {
+      "message": "Tällä MyQ-tilillä ei ole oikeutta muuttaa tätä asetusta. MyQ sallii avaajan asetusten muuttamisen vain omistajalle."
+    },
     "camera_image_failed": {
       "message": "MyQ-kameran tilannekuvaa ei voitu hakea."
     },

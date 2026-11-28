@@ -214,6 +214,9 @@
     "command_failed": {
       "message": "The MyQ garage-door command failed."
     },
+    "setting_permission_denied": {
+      "message": "This MyQ account is not allowed to change this setting. MyQ only allows the Owner to change opener settings."
+    },
     "camera_image_failed": {
       "message": "The MyQ camera snapshot could not be retrieved."
     },

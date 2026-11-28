@@ -214,6 +214,9 @@
     "command_failed": {
       "message": "Příkaz MyQ pro garážová vrata selhal."
     },
+    "setting_permission_denied": {
+      "message": "Tento účet MyQ nemá oprávnění měnit toto nastavení. MyQ umožňuje měnit nastavení pohonu pouze vlastníkovi."
+    },
     "camera_image_failed": {
       "message": "Snímek z kamery MyQ se nepodařilo načíst."
     },

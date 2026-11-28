@@ -6,7 +6,11 @@ import pytest
 from aiohttp import ClientSession
 
 from custom_components.myq.client import MyQClient
-from custom_components.myq.exceptions import MyQApiError, MyQAuthenticationError
+from custom_components.myq.exceptions import (
+    MyQApiError,
+    MyQAuthenticationError,
+    MyQPermissionError,
+)
 from custom_components.myq.models import GarageDoor, MyQCamera
 from custom_components.myq.oauth import MyQAuth
 
@@ -180,7 +184,7 @@ async def test_commands_use_put_endpoints() -> None:
     ("status", "exception"),
     [
         (401, MyQAuthenticationError),
-        (403, MyQAuthenticationError),
+        (403, MyQPermissionError),
         (500, MyQApiError),
     ],
 )
@@ -201,7 +205,7 @@ async def test_client_translates_http_errors(
     ("status", "exception"),
     [
         (401, MyQAuthenticationError),
-        (403, MyQAuthenticationError),
+        (403, MyQPermissionError),
         (404, MyQApiError),
         (500, MyQApiError),
     ],

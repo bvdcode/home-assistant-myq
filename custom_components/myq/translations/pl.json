@@ -214,6 +214,9 @@
     "command_failed": {
       "message": "Polecenie MyQ dla bramy garażowej nie powiodło się."
     },
+    "setting_permission_denied": {
+      "message": "To konto MyQ nie ma uprawnień do zmiany tego ustawienia. MyQ pozwala zmieniać ustawienia napędu tylko właścicielowi."
+    },
     "camera_image_failed": {
       "message": "Nie udało się pobrać zdjęcia z kamery MyQ."
     },

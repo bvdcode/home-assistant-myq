@@ -8,7 +8,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN
 from .entity import MyQEntity
-from .exceptions import MyQError
+from .exceptions import MyQError, MyQPermissionError
 from .models import GarageDoor
 from .opener_settings import OpenerSetting
 from .runtime import MyQConfigEntry
@@ -59,6 +59,10 @@ class MyQSettingEntity(MyQEntity):
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="command_failed")
         try:
             await self._settings.async_write(door, self.setting, value)
+        except MyQPermissionError as error:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="setting_permission_denied"
+            ) from error
         except (MyQError, ClientError, ValueError, TimeoutError) as error:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="command_failed"

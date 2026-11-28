@@ -38,6 +38,10 @@ class MyQUnsupportedDeviceError(MyQApiError):
     """The cloud explicitly rejected the operation for this device model."""
 
 
+class MyQPermissionError(MyQApiError):
+    """The signed-in account is valid but not allowed to perform this operation."""
+
+
 class MyQRateLimitError(MyQApiError):
     """A service has asked the client to pause further requests."""
 
