@@ -2,6 +2,13 @@
 
 <!-- version list -->
 
+## v0.2.19 (2026-11-28)
+
+Prevent unnecessary myQ reauthentication
+
+- Treat HTTP 403 on optional opener settings as a setting access denial.
+
+
 ## v0.2.18 (2026-11-28)
 
 Add opener settings and improve sign-in error handling
