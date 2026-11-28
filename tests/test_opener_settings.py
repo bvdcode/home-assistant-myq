@@ -1,9 +1,11 @@
 from dataclasses import replace
 from datetime import timedelta
 from typing import cast
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
+from aiohttp import ClientSession
+from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -21,11 +23,55 @@ from custom_components.myq.exceptions import (
     MyQUnsupportedDeviceError,
 )
 from custom_components.myq.models import MyQDevices
+from custom_components.myq.oauth import MyQAuth
 from custom_components.myq.opener_settings import OpenerSetting
 from custom_components.myq.runtime import MyQRuntimeData
 from custom_components.myq.settings_coordinator import OpenerSettingsCoordinator
 
+from .http import FakeResponse, FakeSession
 from .test_init import DOOR, _entry
+
+
+async def test_forbidden_settings_keep_cover_registered_without_reauth(hass: HomeAssistant) -> None:
+    inventory = FakeResponse(
+        "",
+        body='{"items":[{"device_family":"garagedoor","serial_number":"door-1",'
+        '"state":{"door_state":"closed","online":true,"in_vacation_mode":false}}]}',
+    )
+    session = FakeSession(
+        request_responses=[
+            FakeResponse("", body='{"accounts":[{"id":"account-1"}]}'),
+            inventory,
+            *(FakeResponse("", 403) for _ in OpenerSetting),
+        ]
+    )
+    auth = MagicMock(spec=MyQAuth)
+    auth.async_access_token = AsyncMock(return_value="access")
+    client = MyQClient(cast(ClientSession, session), auth)
+    entry = _entry()
+    entry.add_to_hass(hass)
+    with patch("custom_components.myq.MyQClient", return_value=client):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    cover = er.async_get(hass).async_get_entity_id("cover", DOMAIN, "door-1")
+    assert cover and hass.states.is_state(cover, "closed")
+    assert not list(entry.async_get_active_flows(hass, {SOURCE_REAUTH}))
+    runtime = cast(MyQRuntimeData, entry.runtime_data)
+    assert runtime.settings.last_update_success
+    assert runtime.settings.data == {}
+
+    session.request_responses.extend(
+        [
+            FakeResponse("", 403),
+            FakeResponse("", body='{"time_to_close_setting":300}'),
+            FakeResponse("", 403),
+            FakeResponse("", 403),
+        ]
+    )
+    await runtime.settings.async_refresh()
+    assert runtime.settings.data == {("door-1", OpenerSetting.TIME_TO_CLOSE): 5}
+    assert er.async_get(hass).async_get_entity_id("cover", DOMAIN, "door-1") == cover
+    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_configuration_entities_discovery_writes_and_readback(hass: HomeAssistant) -> None:
