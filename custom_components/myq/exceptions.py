@@ -6,6 +6,10 @@ class MyQAuthenticationError(MyQError):
     """The account authorization was rejected or could not be renewed."""
 
 
+class MyQForbiddenError(MyQAuthenticationError):
+    """A MyQ resource rejected the request with HTTP 403."""
+
+
 class MyQInvalidCredentialsError(MyQAuthenticationError):
     """The identity provider rejected the submitted credentials."""
 

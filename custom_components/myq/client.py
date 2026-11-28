@@ -4,7 +4,7 @@ import asyncio
 import json
 from collections.abc import Callable
 from time import monotonic
-from typing import Literal, cast
+from typing import Literal, Never, cast
 from urllib.parse import quote
 
 from aiohttp import ClientSession
@@ -23,7 +23,12 @@ from .const import (
     USER_AGENT,
 )
 from .discovery import parse_garage_door, parse_light
-from .exceptions import MyQApiError, MyQAuthenticationError, MyQUnsupportedDeviceError
+from .exceptions import (
+    MyQApiError,
+    MyQAuthenticationError,
+    MyQForbiddenError,
+    MyQUnsupportedDeviceError,
+)
 from .keypad_state import KeypadPower
 from .keypad_wake import async_wake_keypad
 from .models import GarageDoor, MyQAccount, MyQCamera, MyQDevices, MyQLight
@@ -233,12 +238,17 @@ class MyQClient:
     async def async_read_opener_setting(
         self, door: GarageDoor, setting: OpenerSetting
     ) -> int | bool | None:
-        """Read one setting, returning None for devices without the capability."""
+        """Return the setting when the opener supports it and the account can read it."""
         if setting is OpenerSetting.LOCK_MODE and door.in_vacation_mode is None:
             return None
         path = "accessories" if setting is OpenerSetting.LOCK_MODE else setting.value
-        async with asyncio.timeout(15):
-            payload = await self._async_request_json("GET", _opener_url(door, path), bounded=True)
+        try:
+            async with asyncio.timeout(15):
+                payload = await self._async_request_json(
+                    "GET", _opener_url(door, path), bounded=True
+                )
+        except MyQForbiddenError:
+            return None
         if setting is OpenerSetting.LOCK_MODE:
             remotes = payload.get("gdo_transmitter_names")
             if isinstance(remotes, list) and any(
@@ -318,18 +328,24 @@ class MyQClient:
                         raise MyQApiError("MyQ response exceeds size limit")
                 body = bytes(received)
             self._request_cooldown.check_response(url, response.status, response.headers)
-            if response.status == 400:
-                try:
-                    problem = json.loads(body)
-                except UnicodeDecodeError, json.JSONDecodeError:
-                    problem = None
-                if isinstance(problem, dict) and problem.get("code") == "400.003":
-                    raise MyQUnsupportedDeviceError("Device does not support this operation")
-            if response.status in {401, 403}:
-                raise MyQAuthenticationError(f"MyQ returned HTTP {response.status}")
             if response.status >= (300 if allow_redirects is False else 400):
-                raise MyQApiError(f"MyQ returned HTTP {response.status}")
+                _raise_api_error(response.status, body)
             return body
+
+
+def _raise_api_error(status: int, body: bytes) -> Never:
+    if status == 400:
+        try:
+            problem = json.loads(body)
+        except UnicodeDecodeError, json.JSONDecodeError:
+            problem = None
+        if isinstance(problem, dict) and problem.get("code") == "400.003":
+            raise MyQUnsupportedDeviceError("Device does not support this operation")
+    if status == 401:
+        raise MyQAuthenticationError("MyQ returned HTTP 401")
+    if status == 403:
+        raise MyQForbiddenError("MyQ returned HTTP 403")
+    raise MyQApiError(f"MyQ returned HTTP {status}")
 
 
 def _opener_url(door: GarageDoor, path: str) -> str:
