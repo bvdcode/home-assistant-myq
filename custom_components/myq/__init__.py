@@ -10,7 +10,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .client import MyQClient
-from .const import CONF_CAMERA_LAN_ONLY, CONF_TOKENS, DOMAIN
+from .const import CONF_TOKENS, DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
 from .exceptions import MyQApiError, MyQAuthenticationError
 from .keypad_preview import KeypadPreview
@@ -95,17 +95,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyQConfigEntry) -> bool:
             entry, data={**entry.data, "preview_serials": sorted(serials)}
         )
 
-    current_lan_only = entry.options.get(CONF_CAMERA_LAN_ONLY, False)
-
-    async def camera_policy_changed(hass: HomeAssistant, updated: MyQConfigEntry) -> None:
-        # Data-only updates (including OAuth refresh) must not interrupt live video.
-        nonlocal current_lan_only
-        policy = updated.options.get(CONF_CAMERA_LAN_ONLY, False)
-        if policy != current_lan_only:
-            current_lan_only = policy
-            await hass.config_entries.async_reload(updated.entry_id)
-
-    entry.async_on_unload(entry.add_update_listener(camera_policy_changed))
     settings = OpenerSettingsCoordinator(hass, entry, coordinator)
     entry.runtime_data = MyQRuntimeData(client=client, coordinator=coordinator, settings=settings)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

@@ -18,6 +18,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from custom_components.myq.const import (
     COMMAND_UPDATE_INITIAL_INTERVAL,
     COMMAND_UPDATE_INTERVAL,
+    CONF_CAMERA_LAN_ONLY,
     CONF_EMAIL,
     CONF_MFA_METHOD,
     CONF_TOKENS,
@@ -496,7 +497,7 @@ def _entry_state(entry: MockConfigEntry) -> ConfigEntryState:
     return cast(ConfigEntryState, entry.state)
 
 
-async def test_camera_policy_reload_ignores_token_and_unrelated_option_updates(
+async def test_camera_policy_reload_ignores_token_and_unchanged_option_updates(
     hass: HomeAssistant,
 ) -> None:
     entry = _entry()
@@ -507,19 +508,35 @@ async def test_camera_policy_reload_ignores_token_and_unrelated_option_updates(
     with patch("custom_components.myq.MyQClient", return_value=client):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
-    with patch.object(hass.config_entries, "async_reload", new_callable=AsyncMock) as reload:
+    # Reauthentication reloads through the config flow, which rejects update listeners.
+    assert not entry.update_listeners
+
+    async def submit_policy(lan_only: bool) -> None:
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        await hass.config_entries.options.async_configure(
+            result["flow_id"], {CONF_CAMERA_LAN_ONLY: lan_only}
+        )
+
+    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
+        # Data-only updates (including OAuth refresh) must not interrupt live video.
         hass.config_entries.async_update_entry(
             entry, data={**entry.data, CONF_TOKENS: {"access_token": "rotated"}}
         )
-        hass.config_entries.async_update_entry(entry, options={"unrelated": True})
+        await submit_policy(False)
         await hass.async_block_till_done()
-        reload.assert_not_awaited()
-        hass.config_entries.async_update_entry(entry, options={"camera_lan_only": True})
-        # A token rotation can queue a second callback before the policy reload runs.
+        assert CONF_CAMERA_LAN_ONLY not in entry.options
+        reload.assert_not_called()
+        await submit_policy(True)
         hass.config_entries.async_update_entry(
             entry, data={**entry.data, CONF_TOKENS: {"access_token": "rotated-again"}}
         )
+        await submit_policy(True)
         await hass.async_block_till_done()
-        reload.assert_awaited_once_with(entry.entry_id)
+        reload.assert_called_once_with(entry.entry_id)
+        reload.reset_mock()
+        await submit_policy(False)
+        await hass.async_block_till_done()
+        assert entry.options[CONF_CAMERA_LAN_ONLY] is False
+        reload.assert_called_once_with(entry.entry_id)
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
