@@ -110,6 +110,11 @@
         "name": "Problema de sesión"
       }
     },
+    "light": {
+      "work_light": {
+        "name": "Luz de cortesía"
+      }
+    },
     "cover": {
       "garage_door": {
         "name": "Puerta de garaje"
@@ -211,6 +216,9 @@
     }
   },
   "exceptions": {
+    "work_light_unsupported": {
+      "message": "La cámara no indica que admita el control de la luz de trabajo."
+    },
     "command_failed": {
       "message": "El comando de MyQ para la puerta de garaje ha fallado."
     },

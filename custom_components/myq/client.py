@@ -35,6 +35,7 @@ from .models import GarageDoor, MyQAccount, MyQCamera, MyQDevices, MyQLight
 from .oauth import MyQAuth
 from .opener_settings import REMOTE_TYPES, OpenerSetting
 from .request_limits import RequestCooldown
+from .worklight import worklight_power_update
 
 type HeadersFn = Callable[[str], dict[str, str]]
 
@@ -151,6 +152,21 @@ class MyQClient:
             f"lamps/{quote(light.serial_number, safe='')}/{command}"
         )
         await self._async_request("PUT", url)
+
+    async def async_set_worklight(self, camera: MyQCamera, *, on: bool) -> None:
+        """Set a work light advertised by the opener's attached camera."""
+        async with asyncio.timeout(15):
+            metadata = await self._async_camera_metadata(camera)
+            update = worklight_power_update(metadata, on=on)
+            if update is not None:
+                await self._async_request(
+                    "PUT",
+                    f"{TEND_API_BASE_URL}/devices/{camera.tend_device_id}/settings",
+                    _metadata_headers,
+                    json_body=update,
+                    allow_redirects=False,
+                    max_body_bytes=1_024_000,
+                )
 
     async def async_get_camera_image(self, camera: MyQCamera) -> bytes:
         """Return the latest JPEG image supplied by Tend."""

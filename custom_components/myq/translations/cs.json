@@ -110,6 +110,11 @@
         "name": "Problém s relací"
       }
     },
+    "light": {
+      "work_light": {
+        "name": "Osvětlení"
+      }
+    },
     "cover": {
       "garage_door": {
         "name": "Garážová vrata"
@@ -211,6 +216,9 @@
     }
   },
   "exceptions": {
+    "work_light_unsupported": {
+      "message": "Kamera nehlásí podporu ovládání pracovního světla."
+    },
     "command_failed": {
       "message": "Příkaz MyQ pro garážová vrata selhal."
     },

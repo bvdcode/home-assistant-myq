@@ -14,8 +14,9 @@ from custom_components.myq.exceptions import (
     MyQApiError,
     MyQAuthenticationError,
     MyQRateLimitError,
+    MyQUnsupportedDeviceError,
 )
-from custom_components.myq.models import MyQLight
+from custom_components.myq.models import MyQCamera, MyQLight
 from custom_components.myq.oauth import MyQAuth
 
 from .http import FakeResponse, FakeSession
@@ -202,3 +203,62 @@ async def test_light_commands_share_a_server_requested_cooldown() -> None:
         await client.async_turn_off_light(LIGHT)
 
     assert len(session.calls) == 1
+
+
+@pytest.mark.parametrize(("before", "on", "after"), [("off", True, "on"), ("ON", False, "OFF")])
+async def test_work_light_updates_only_the_advertised_light(
+    before: str, on: bool, after: str
+) -> None:
+    lights = [{"switchState": "on", "intensity": 100}, {"switchState": before, "preset": 2}]
+    metadata = {
+        "id": "10000001",
+        "capabilities": {"lightList": [{"type": "floodlight"}, {"type": "worklight"}]},
+        "settings": {"lightList": lights, "cam": {"enabled": False}},
+    }
+    session = FakeSession(
+        request_responses=[FakeResponse("", body=json.dumps(metadata)), FakeResponse("", 204)]
+    )
+
+    await _client(session).async_set_worklight(MyQCamera("TC-0005-10000001"), on=on)
+
+    get, put = session.calls
+    assert get.method == "GET"
+    assert get.url.endswith("/devices/10000001")
+    assert put.method == "PUT"
+    assert put.url == f"{get.url}/settings"
+    assert put.kwargs["json"] == {"lightList": [lights[0], {**lights[1], "switchState": after}]}
+    assert put.kwargs["allow_redirects"] is False
+
+
+@pytest.mark.parametrize("capability", ["worklight", "floodlight"])
+async def test_work_light_does_not_write_without_a_supported_change(capability: str) -> None:
+    metadata = {
+        "id": "10000001",
+        "capabilities": {"lightList": [{"type": capability}]},
+        "settings": {"lightList": [{"switchState": "on"}]},
+    }
+    session = FakeSession(request_responses=[FakeResponse("", body=json.dumps(metadata))])
+    client = _client(session)
+    camera = MyQCamera("TC-0005-10000001")
+
+    if capability == "worklight":
+        await client.async_set_worklight(camera, on=True)
+    else:
+        with pytest.raises(MyQUnsupportedDeviceError):
+            await client.async_set_worklight(camera, on=True)
+
+    assert [call.method for call in session.calls] == ["GET"]
+
+
+async def test_work_light_does_not_write_with_misaligned_light_settings() -> None:
+    metadata = {
+        "id": "10000001",
+        "capabilities": {"lightList": [{"type": "floodlight"}, {"type": "worklight"}]},
+        "settings": {"lightList": [{"switchState": "off"}]},
+    }
+    session = FakeSession(request_responses=[FakeResponse("", body=json.dumps(metadata))])
+
+    with pytest.raises(MyQApiError, match="inconsistent work light settings"):
+        await _client(session).async_set_worklight(MyQCamera("TC-0005-10000001"), on=True)
+
+    assert [call.method for call in session.calls] == ["GET"]

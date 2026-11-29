@@ -110,6 +110,11 @@
         "name": "Sitzungsproblem"
       }
     },
+    "light": {
+      "work_light": {
+        "name": "Beleuchtung"
+      }
+    },
     "cover": {
       "garage_door": {
         "name": "Garagentor"
@@ -211,6 +216,9 @@
     }
   },
   "exceptions": {
+    "work_light_unsupported": {
+      "message": "Die Kamera meldet keine Unterstützung für die Steuerung der Arbeitsleuchte."
+    },
     "command_failed": {
       "message": "Der MyQ-Befehl für das Garagentor ist fehlgeschlagen."
     },

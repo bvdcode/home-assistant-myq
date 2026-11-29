@@ -110,6 +110,11 @@
         "name": "Videon suoratoisto"
       }
     },
+    "light": {
+      "work_light": {
+        "name": "Työvalo"
+      }
+    },
     "cover": {
       "garage_door": {
         "name": "Autotallin ovi"
@@ -211,6 +216,9 @@
     }
   },
   "exceptions": {
+    "work_light_unsupported": {
+      "message": "Kamera ei ilmoita tukevansa työvalon ohjausta."
+    },
     "command_failed": {
       "message": "MyQ-autotallin oven komento epäonnistui."
     },
