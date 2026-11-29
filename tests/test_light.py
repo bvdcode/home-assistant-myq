@@ -29,14 +29,60 @@ from custom_components.myq.exceptions import (
     MyQApiError,
     MyQAuthenticationError,
     MyQRateLimitError,
+    MyQUnsupportedDeviceError,
 )
 from custom_components.myq.light import MyQLightEntity
-from custom_components.myq.models import MyQDevices, MyQLight
+from custom_components.myq.models import MyQCamera, MyQDevices, MyQLight
 from custom_components.myq.runtime import MyQConfigEntry
+
+from .test_init import DOOR, _entry
 
 FIRST = MyQLight("account-1", "lamp-1", "Porch", "myq-light", "off", True)
 SECOND = MyQLight("account-2", "lamp-2", "Hall", "myq-light", "on", True)
 type LightSetup = tuple[MyQConfigEntry, MagicMock, tuple[str, str]]
+
+
+async def test_opener_work_light_uses_its_camera_and_keeps_reported_state(
+    hass: HomeAssistant,
+) -> None:
+    camera = MyQCamera("TC-0005-10000001")
+    opener = replace(DOOR, camera=camera, attached_worklight_on=False)
+    without_camera = replace(opener, serial_number="no-camera", camera=None)
+    client = MagicMock(spec=MyQClient)
+    client.async_get_devices.return_value = MyQDevices(doors=(opener, without_camera))
+    client.async_read_opener_setting.return_value = None
+    entry = _entry()
+    entry.add_to_hass(hass)
+    with patch("custom_components.myq.MyQClient", return_value=client):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    registry = er.async_get(hass)
+    unique_id = f"{opener.serial_number}_work_light"
+    light_id = registry.async_get_entity_id("light", DOMAIN, unique_id)
+    sensor_id = registry.async_get_entity_id("binary_sensor", DOMAIN, unique_id)
+    assert light_id and sensor_id
+    assert hass.states.is_state(light_id, "off")
+    assert hass.states.is_state(sensor_id, "off")
+    assert registry.async_get_entity_id("light", DOMAIN, "no-camera_work_light") is None
+    client.async_get_devices.assert_awaited_once()
+    client.async_set_worklight.assert_not_awaited()
+
+    client.async_get_devices.return_value = MyQDevices(
+        doors=(replace(opener, attached_worklight_on=True), without_camera)
+    )
+    await hass.services.async_call("light", "turn_on", {"entity_id": light_id}, blocking=True)
+    client.async_set_worklight.assert_awaited_once_with(camera, on=True)
+    assert hass.states.is_state(light_id, "on")
+    assert hass.states.is_state(sensor_id, "on")
+
+    client.async_set_worklight.side_effect = MyQUnsupportedDeviceError
+    with pytest.raises(HomeAssistantError) as error:
+        await hass.services.async_call("light", "turn_off", {"entity_id": light_id}, blocking=True)
+    assert error.value.translation_key == "work_light_unsupported"
+    assert hass.states.is_state(light_id, "on")
+    assert client.async_get_devices.await_count == 2
+    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 @pytest.fixture

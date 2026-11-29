@@ -45,3 +45,9 @@ Supported settings appear under **Configuration** on the opener’s device page.
 The integration checks supported settings at startup. It rereads settings every
 12 hours and after a change from Home Assistant. Door movement uses a separate
 polling schedule.
+
+## Work light control
+
+Openers that report a work light and an attached camera have a **Work light**
+control. The integration checks the camera's capabilities when you use the
+control. The camera must report work light support for the command to succeed.

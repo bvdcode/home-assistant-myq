@@ -110,6 +110,11 @@
         "name": "Problème de session"
       }
     },
+    "light": {
+      "work_light": {
+        "name": "Éclairage"
+      }
+    },
     "cover": {
       "garage_door": {
         "name": "Porte de garage"
@@ -211,6 +216,9 @@
     }
   },
   "exceptions": {
+    "work_light_unsupported": {
+      "message": "La caméra n’indique pas qu’elle prend en charge la commande de l’éclairage de travail."
+    },
     "command_failed": {
       "message": "La commande MyQ de la porte de garage a échoué."
     },

@@ -110,6 +110,11 @@
         "name": "Problema di sessione"
       }
     },
+    "light": {
+      "work_light": {
+        "name": "Luce di cortesia"
+      }
+    },
     "cover": {
       "garage_door": {
         "name": "Porta del garage"
@@ -211,6 +216,9 @@
     }
   },
   "exceptions": {
+    "work_light_unsupported": {
+      "message": "La videocamera non segnala il supporto per il controllo della luce di lavoro."
+    },
     "command_failed": {
       "message": "Il comando MyQ per la porta del garage non è riuscito."
     },

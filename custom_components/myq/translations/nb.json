@@ -110,6 +110,11 @@
         "name": "Videostrømming"
       }
     },
+    "light": {
+      "work_light": {
+        "name": "Arbeidslys"
+      }
+    },
     "cover": {
       "garage_door": {
         "name": "Garasjeport"
@@ -211,6 +216,9 @@
     }
   },
   "exceptions": {
+    "work_light_unsupported": {
+      "message": "Kameraet rapporterer ikke støtte for styring av arbeidslyset."
+    },
     "command_failed": {
       "message": "MyQ-kommandoen for garasjeporten mislyktes."
     },

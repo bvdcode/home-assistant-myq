@@ -110,6 +110,11 @@
         "name": "Session problem"
       }
     },
+    "light": {
+      "work_light": {
+        "name": "Work light"
+      }
+    },
     "cover": {
       "garage_door": {
         "name": "Garage door"
@@ -211,6 +216,9 @@
     }
   },
   "exceptions": {
+    "work_light_unsupported": {
+      "message": "The camera does not report support for controlling the work light."
+    },
     "command_failed": {
       "message": "The MyQ garage-door command failed."
     },

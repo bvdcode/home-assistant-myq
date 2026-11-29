@@ -110,6 +110,11 @@
         "name": "Sessieprobleem"
       }
     },
+    "light": {
+      "work_light": {
+        "name": "Verlichting"
+      }
+    },
     "cover": {
       "garage_door": {
         "name": "Garagedeur"
@@ -211,6 +216,9 @@
     }
   },
   "exceptions": {
+    "work_light_unsupported": {
+      "message": "De camera meldt geen ondersteuning voor het bedienen van de werklamp."
+    },
     "command_failed": {
       "message": "De MyQ-opdracht voor de garagedeur is mislukt."
     },

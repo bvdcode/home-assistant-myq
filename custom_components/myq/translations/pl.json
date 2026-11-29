@@ -110,6 +110,11 @@
         "name": "Problem z sesją"
       }
     },
+    "light": {
+      "work_light": {
+        "name": "Oświetlenie"
+      }
+    },
     "cover": {
       "garage_door": {
         "name": "Brama garażowa"
@@ -211,6 +216,9 @@
     }
   },
   "exceptions": {
+    "work_light_unsupported": {
+      "message": "Kamera nie zgłasza obsługi sterowania oświetleniem roboczym."
+    },
     "command_failed": {
       "message": "Polecenie MyQ dla bramy garażowej nie powiodło się."
     },
