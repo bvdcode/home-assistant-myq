@@ -2,6 +2,13 @@
 
 <!-- version list -->
 
+## v0.2.20 (2026-11-29)
+
+Add garage opener work light control
+
+- Add a Home Assistant light entity that sends on/off commands through the attached camera when it supports Worklight.
+
+
 ## v0.2.19 (2026-11-28)
 
 Prevent unnecessary myQ reauthentication
