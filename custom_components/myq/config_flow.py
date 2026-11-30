@@ -301,17 +301,23 @@ class MyQConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self._mfa_method
 
 
-class MyQOptionsFlow(config_entries.OptionsFlow):
-    """Configure the camera transport policy for an existing account."""
+class MyQOptionsFlow(config_entries.OptionsFlowWithReload):
+    """Configure the camera transport policy, reloading only when it changes.
+
+    Data-only updates such as OAuth token refresh do not reload the entry.
+    """
 
     async def async_step_init(
         self, user_input: dict[str, object] | None = None
     ) -> ConfigFlowResult:
         """Retain existing options while updating the selected camera policy."""
         if user_input is not None:
-            return self.async_create_entry(
-                title="", data={**self.config_entry.options, **user_input}
-            )
+            current = self.config_entry.options
+            options = {**current, **user_input}
+            if CONF_CAMERA_LAN_ONLY not in current and not options[CONF_CAMERA_LAN_ONLY]:
+                # Saving the default policy is not a change and must not reload live video.
+                del options[CONF_CAMERA_LAN_ONLY]
+            return self.async_create_entry(title="", data=options)
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
