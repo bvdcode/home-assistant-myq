@@ -36,7 +36,7 @@ from .models import WORKLIGHT_CAMERA_TYPE, GarageDoor, MyQAccount, MyQCamera, My
 from .oauth import MyQAuth
 from .opener_settings import REMOTE_TYPES, OpenerSetting
 from .request_limits import RequestCooldown
-from .worklight import worklight_is_on, worklight_power_update
+from .worklight import WorkLightCommand, worklight_is_on, worklight_power_update
 
 type HeadersFn = Callable[[str], dict[str, str]]
 
@@ -161,14 +161,12 @@ class MyQClient:
         async with asyncio.timeout(15):
             return worklight_is_on(await self._async_camera_metadata(camera))
 
-    async def async_set_worklight(self, camera: MyQCamera, *, on: bool) -> None:
-        """Set the camera's work light without changing other light settings."""
+    async def async_set_worklight(self, camera: MyQCamera, *, command: WorkLightCommand) -> None:
+        """Set or toggle the camera's work light without changing other lights."""
         async with asyncio.timeout(15):
-            _LOGGER.debug(
-                "Reading camera light settings before requesting power %s", "on" if on else "off"
-            )
+            _LOGGER.debug("Reading camera light settings before work light command %s", command)
             metadata = await self._async_camera_metadata(camera)
-            update = worklight_power_update(metadata, on=on)
+            update = worklight_power_update(metadata, command=command)
             if update is not None:
                 _LOGGER.debug("Sending camera light settings for the requested power change")
                 await self._async_request(

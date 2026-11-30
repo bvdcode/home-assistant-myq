@@ -1,11 +1,13 @@
 """Power changes for lights reported by Tend video devices."""
 
 import logging
-from typing import cast
+from typing import Literal, assert_never, cast
 
 from .exceptions import MyQApiError, MyQUnsupportedDeviceError
 
 _LOGGER = logging.getLogger(__name__)
+
+type WorkLightCommand = Literal["on", "off", "toggle"]
 
 
 def _reported_values(entries: object, key: str) -> list[str | None] | None:
@@ -61,11 +63,20 @@ def worklight_is_on(device: dict[str, object]) -> bool:
     return state.lower() == "on"
 
 
-def worklight_power_update(device: dict[str, object], *, on: bool) -> dict[str, object] | None:
-    """Change the work light's switch state using the advertised light order."""
+def worklight_power_update(
+    device: dict[str, object], *, command: WorkLightCommand
+) -> dict[str, object] | None:
+    """Set or toggle the work light using the camera's reported switch state."""
     lights, index, state = _worklight_setting(device)
-    target = "on" if on else "off"
-    if state.lower() == target:
+    current = state.lower()
+    match command:
+        case "on" | "off":
+            target = command
+        case "toggle":
+            target = "off" if current == "on" else "on"
+        case unexpected:
+            assert_never(unexpected)
+    if current == target:
         return None
     switch_state = target.upper() if state.isupper() else target
     updates = lights.copy()

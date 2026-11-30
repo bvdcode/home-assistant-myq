@@ -18,6 +18,7 @@ from .entity import myq_device_info
 from .exceptions import MyQApiError, MyQError, MyQUnsupportedDeviceError
 from .models import GarageDoor, MyQCamera, MyQLight
 from .runtime import MyQConfigEntry
+from .worklight import WorkLightCommand
 
 PARALLEL_UPDATES = 1
 SCAN_INTERVAL = timedelta(minutes=15)
@@ -179,19 +180,24 @@ class MyQWorkLightEntity(CoordinatorEntity[MyQDataUpdateCoordinator], LightEntit
     async def async_turn_on(self, **kwargs: object) -> None:
         """Turn on the camera's work light."""
         del kwargs
-        await self._async_set_power(on=True)
+        await self._async_set_power("on")
 
     async def async_turn_off(self, **kwargs: object) -> None:
         """Turn off the camera's work light."""
         del kwargs
-        await self._async_set_power(on=False)
+        await self._async_set_power("off")
 
-    async def _async_set_power(self, *, on: bool) -> None:
+    async def async_toggle(self, **kwargs: object) -> None:
+        """Toggle the camera's work light using its latest reported state."""
+        del kwargs
+        await self._async_set_power("toggle")
+
+    async def _async_set_power(self, command: WorkLightCommand) -> None:
         camera = self._camera
         if camera is None or not self.available:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="command_failed")
         try:
-            await self.coordinator.client.async_set_worklight(camera, on=on)
+            await self.coordinator.client.async_set_worklight(camera, command=command)
         except MyQUnsupportedDeviceError as error:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="work_light_unsupported"

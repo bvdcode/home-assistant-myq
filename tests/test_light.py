@@ -77,7 +77,7 @@ async def test_work_light_uses_its_own_camera_and_reported_state(
 
     client.async_get_worklight_state.return_value = True
     await hass.services.async_call("light", "turn_on", {"entity_id": light_id}, blocking=True)
-    client.async_set_worklight.assert_awaited_once_with(camera, on=True)
+    client.async_set_worklight.assert_awaited_once_with(camera, command="on")
     assert hass.states.is_state(light_id, "on")
     assert hass.states.is_state(sensor_id, "on")
     assert client.async_get_worklight_state.await_count == 2
@@ -99,6 +99,10 @@ async def test_work_light_uses_its_own_camera_and_reported_state(
     assert client.async_get_worklight_state.await_count == 3
     assert hass.states.is_state(light_id, "off")
     assert hass.states.is_state(sensor_id, "on")
+
+    client.async_set_worklight.reset_mock(side_effect=True)
+    await hass.services.async_call("light", "toggle", {"entity_id": light_id}, blocking=True)
+    client.async_set_worklight.assert_awaited_once_with(camera, command="toggle")
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
