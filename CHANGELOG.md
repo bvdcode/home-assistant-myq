@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.2.21 (2026-11-30)
+
+Add garage work light diagnostics
+
+- Log the camera's reported light types and switch states when the work light control is used
+- Log when a settings update is attempted and when myQ rejects an unsupported operation
+- Document how to compare camera light states with the wall control
+
+
 ## v0.2.20 (2026-11-29)
 
 Add garage opener work light control
