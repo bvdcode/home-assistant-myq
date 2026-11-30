@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Callable
 from time import monotonic
 from typing import Literal, Never, cast
@@ -38,6 +39,8 @@ from .request_limits import RequestCooldown
 from .worklight import worklight_power_update
 
 type HeadersFn = Callable[[str], dict[str, str]]
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class MyQClient:
@@ -156,9 +159,13 @@ class MyQClient:
     async def async_set_worklight(self, camera: MyQCamera, *, on: bool) -> None:
         """Set a work light advertised by the opener's attached camera."""
         async with asyncio.timeout(15):
+            _LOGGER.debug(
+                "Reading camera light settings before requesting power %s", "on" if on else "off"
+            )
             metadata = await self._async_camera_metadata(camera)
             update = worklight_power_update(metadata, on=on)
             if update is not None:
+                _LOGGER.debug("Sending camera light settings for the requested power change")
                 await self._async_request(
                     "PUT",
                     f"{TEND_API_BASE_URL}/devices/{camera.tend_device_id}/settings",
@@ -356,6 +363,7 @@ def _raise_api_error(status: int, body: bytes) -> Never:
         except UnicodeDecodeError, json.JSONDecodeError:
             problem = None
         if isinstance(problem, dict) and problem.get("code") == "400.003":
+            _LOGGER.debug("MyQ rejected the device operation (400.003)")
             raise MyQUnsupportedDeviceError("Device does not support this operation")
     if status == 401:
         raise MyQAuthenticationError("MyQ returned HTTP 401")
