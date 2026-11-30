@@ -18,8 +18,7 @@ def _reported_values(entries: object, key: str) -> list[str | None] | None:
     return values
 
 
-def worklight_power_update(device: dict[str, object], *, on: bool) -> dict[str, object] | None:
-    """Change the work light's switch state using the advertised light order."""
+def _worklight_setting(device: dict[str, object]) -> tuple[list[dict[str, object]], int, str]:
     capabilities = device.get("capabilities")
     light_types = capabilities.get("lightList") if isinstance(capabilities, dict) else None
     settings = device.get("settings")
@@ -49,13 +48,26 @@ def worklight_power_update(device: dict[str, object], *, on: bool) -> dict[str, 
         raise MyQApiError("Camera reported inconsistent work light settings")
 
     index = worklights[0]
-    updates = list(cast(list[dict[str, object]], lights))
-    state = updates[index].get("switchState")
+    settings_list = cast(list[dict[str, object]], lights)
+    state = settings_list[index].get("switchState")
     if not isinstance(state, str) or state.lower() not in {"on", "off", "program"}:
         raise MyQApiError("Camera reported an invalid work light switch state")
+    return settings_list, index, state
+
+
+def worklight_is_on(device: dict[str, object]) -> bool:
+    """Return whether the work light switch is set to on."""
+    _, _, state = _worklight_setting(device)
+    return state.lower() == "on"
+
+
+def worklight_power_update(device: dict[str, object], *, on: bool) -> dict[str, object] | None:
+    """Change the work light's switch state using the advertised light order."""
+    lights, index, state = _worklight_setting(device)
     target = "on" if on else "off"
     if state.lower() == target:
         return None
     switch_state = target.upper() if state.isupper() else target
+    updates = lights.copy()
     updates[index] = {**updates[index], "switchState": switch_state}
     return {"lightList": updates}

@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TypedDict
 
+WORKLIGHT_CAMERA_TYPE = "sgcwlcam1"
+
 
 class StoredTokens(TypedDict):
     """Serializable OAuth credentials retained in an account configuration entry."""
@@ -37,6 +39,12 @@ class MyQCamera:
     online: bool | None = None
     device_model: str | None = None
     name: str | None = None
+    device_type: str | None = None
+
+    @property
+    def is_worklight(self) -> bool:
+        """Identify a camera registered as a Work Light in the myQ inventory."""
+        return self.device_type is not None and self.device_type.lower() == WORKLIGHT_CAMERA_TYPE
 
     @property
     def is_video_keypad(self) -> bool:

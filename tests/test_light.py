@@ -2,17 +2,19 @@
 
 from collections.abc import AsyncGenerator
 from dataclasses import replace
+from datetime import timedelta
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aiohttp import ClientConnectionError
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.myq.client import MyQClient
 from custom_components.myq.const import (
@@ -42,14 +44,17 @@ SECOND = MyQLight("account-2", "lamp-2", "Hall", "myq-light", "on", True)
 type LightSetup = tuple[MyQConfigEntry, MagicMock, tuple[str, str]]
 
 
-async def test_opener_work_light_uses_its_camera_and_keeps_reported_state(
+@pytest.mark.parametrize("attached", [True, False])
+async def test_work_light_uses_its_own_camera_and_reported_state(
     hass: HomeAssistant,
+    attached: bool,
+    freezer: FrozenDateTimeFactory,
 ) -> None:
-    camera = MyQCamera("TC-0005-10000001")
-    opener = replace(DOOR, camera=camera, attached_worklight_on=False)
-    without_camera = replace(opener, serial_number="no-camera", camera=None)
+    camera = MyQCamera("TC-0017-10000001", device_type="sgcwlcam1")
+    opener = replace(DOOR, camera=camera if attached else None, attached_worklight_on=True)
     client = MagicMock(spec=MyQClient)
-    client.async_get_devices.return_value = MyQDevices(doors=(opener, without_camera))
+    client.async_get_devices.return_value = MyQDevices(doors=(opener,), cameras=(camera,))
+    client.async_get_worklight_state.return_value = False
     client.async_read_opener_setting.return_value = None
     entry = _entry()
     entry.add_to_hass(hass)
@@ -58,30 +63,69 @@ async def test_opener_work_light_uses_its_camera_and_keeps_reported_state(
         await hass.async_block_till_done(wait_background_tasks=True)
 
     registry = er.async_get(hass)
-    unique_id = f"{opener.serial_number}_work_light"
-    light_id = registry.async_get_entity_id("light", DOMAIN, unique_id)
-    sensor_id = registry.async_get_entity_id("binary_sensor", DOMAIN, unique_id)
+    serial = opener.serial_number if attached else camera.serial_number
+    light_id = registry.async_get_entity_id("light", DOMAIN, f"{serial}_work_light")
+    sensor_id = registry.async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{opener.serial_number}_work_light"
+    )
     assert light_id and sensor_id
     assert hass.states.is_state(light_id, "off")
-    assert hass.states.is_state(sensor_id, "off")
-    assert registry.async_get_entity_id("light", DOMAIN, "no-camera_work_light") is None
+    assert hass.states.is_state(sensor_id, "on")
+    client.async_get_worklight_state.assert_awaited_once_with(camera)
     client.async_get_devices.assert_awaited_once()
     client.async_set_worklight.assert_not_awaited()
 
-    client.async_get_devices.return_value = MyQDevices(
-        doors=(replace(opener, attached_worklight_on=True), without_camera)
-    )
+    client.async_get_worklight_state.return_value = True
     await hass.services.async_call("light", "turn_on", {"entity_id": light_id}, blocking=True)
     client.async_set_worklight.assert_awaited_once_with(camera, on=True)
     assert hass.states.is_state(light_id, "on")
     assert hass.states.is_state(sensor_id, "on")
+    assert client.async_get_worklight_state.await_count == 2
 
     client.async_set_worklight.side_effect = MyQUnsupportedDeviceError
     with pytest.raises(HomeAssistantError) as error:
         await hass.services.async_call("light", "turn_off", {"entity_id": light_id}, blocking=True)
     assert error.value.translation_key == "work_light_unsupported"
     assert hass.states.is_state(light_id, "on")
-    assert client.async_get_devices.await_count == 2
+    client.async_get_devices.assert_awaited_once()
+    client.async_get_worklight_state.return_value = False
+    freezer.tick(timedelta(minutes=14))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert client.async_get_worklight_state.await_count == 2
+    freezer.tick(timedelta(minutes=1, seconds=1))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert client.async_get_worklight_state.await_count == 3
+    assert hass.states.is_state(light_id, "off")
+    assert hass.states.is_state(sensor_id, "on")
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_ordinary_camera_keeps_opener_sensor_and_removes_legacy_switch(
+    hass: HomeAssistant,
+) -> None:
+    camera = MyQCamera("TC-0005-10000001", device_type="falcon-camera")
+    opener = replace(DOOR, camera=camera, attached_worklight_on=True)
+    entry = _entry()
+    entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    unique_id = f"{opener.serial_number}_work_light"
+    legacy = registry.async_get_or_create(
+        "light", DOMAIN, unique_id, config_entry=entry, translation_key="work_light"
+    )
+    client = MagicMock(spec=MyQClient)
+    client.async_get_devices.return_value = MyQDevices(doors=(opener,), cameras=(camera,))
+    client.async_read_opener_setting.return_value = None
+    with patch("custom_components.myq.MyQClient", return_value=client):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert registry.async_get(legacy.entity_id) is None
+    sensor_id = registry.async_get_entity_id("binary_sensor", DOMAIN, unique_id)
+    assert sensor_id and hass.states.is_state(sensor_id, "on")
+    client.async_get_worklight_state.assert_not_awaited()
+    client.async_set_worklight.assert_not_awaited()
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

@@ -80,6 +80,24 @@ async def test_discovery_keeps_lights_in_their_owning_accounts() -> None:
     assert session.calls[2].url.endswith("/Accounts/account-2/Devices")
 
 
+async def test_work_light_detection_uses_the_reported_device_type() -> None:
+    items = [
+        {"device_family": "camera", "serial_number": "TC-0017-1001", "device_type": "SGCWLCam1"},
+        {"device_family": "camera", "serial_number": "TC-0017-1002", "device_model": "SGCWLCam1"},
+        {"device_family": "camera", "serial_number": "TC-0015-1003", "device_type": "SmartFLCam1"},
+        {"serial_number": "TC-0017-1004", "device_type": "sgcwlcam1"},
+    ]
+    session = FakeSession(
+        request_responses=[
+            FakeResponse("", body='{"accounts":[{"id":"account-1"}]}'),
+            FakeResponse("", body=json.dumps({"items": items})),
+        ]
+    )
+    devices = await _client(session).async_get_devices()
+    assert [camera.is_worklight for camera in devices.cameras] == [True, False, False, True]
+    assert len(session.calls) == 2
+
+
 @pytest.mark.parametrize(
     ("state", "expected"),
     [
@@ -229,6 +247,20 @@ async def test_work_light_updates_only_the_advertised_light(
     assert put.url == f"{get.url}/settings"
     assert put.kwargs["json"] == {"lightList": [lights[0], {**lights[1], "switchState": after}]}
     assert put.kwargs["allow_redirects"] is False
+
+
+@pytest.mark.parametrize(("state", "expected"), [("ON", True), ("off", False), ("program", False)])
+async def test_work_light_reads_its_switch_in_camera_order(state: str, expected: bool) -> None:
+    metadata = {
+        "id": "10000001",
+        "capabilities": {"lightList": [{"type": "spotlight"}, {"type": "worklight"}]},
+        "settings": {"lightList": [{"switchState": "on"}, {"switchState": state}]},
+    }
+    session = FakeSession(request_responses=[FakeResponse("", body=json.dumps(metadata))])
+    assert (
+        await _client(session).async_get_worklight_state(MyQCamera("TC-0017-10000001")) is expected
+    )
+    assert [call.method for call in session.calls] == ["GET"]
 
 
 @pytest.mark.parametrize("capability", ["worklight", "floodlight"])

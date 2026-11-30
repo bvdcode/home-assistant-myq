@@ -88,11 +88,11 @@ for how quickly changes appear.
 ## Light controls
 
 Standalone MyQ light controls get an on/off light entity using their MyQ name.
-Accounts containing only light controls can also be added. Brightness and direct
-control of an opener's built-in work light are not supported; the existing
-work-light binary sensor reports its state only.
+Accounts containing only light controls can also be added. Standalone lights
+support on/off only. For myQ Work Light cameras, see
+[Work light control](docs/garage-doors.md#work-light-control).
 
-After a light command, status polling starts after 1 second and slows to a
+After a standalone light command, status polling starts after 1 second and slows to a
 5-second interval until MyQ reports the requested state, for up to 60 seconds.
 Light entities always show the state reported by MyQ. Real-device validation
 of light commands and state updates is pending.

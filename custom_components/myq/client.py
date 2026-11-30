@@ -32,11 +32,11 @@ from .exceptions import (
 )
 from .keypad_state import KeypadPower
 from .keypad_wake import async_wake_keypad
-from .models import GarageDoor, MyQAccount, MyQCamera, MyQDevices, MyQLight
+from .models import WORKLIGHT_CAMERA_TYPE, GarageDoor, MyQAccount, MyQCamera, MyQDevices, MyQLight
 from .oauth import MyQAuth
 from .opener_settings import REMOTE_TYPES, OpenerSetting
 from .request_limits import RequestCooldown
-from .worklight import worklight_power_update
+from .worklight import worklight_is_on, worklight_power_update
 
 type HeadersFn = Callable[[str], dict[str, str]]
 
@@ -156,8 +156,13 @@ class MyQClient:
         )
         await self._async_request("PUT", url)
 
+    async def async_get_worklight_state(self, camera: MyQCamera) -> bool:
+        """Read the camera's own work light switch."""
+        async with asyncio.timeout(15):
+            return worklight_is_on(await self._async_camera_metadata(camera))
+
     async def async_set_worklight(self, camera: MyQCamera, *, on: bool) -> None:
-        """Set a work light advertised by the opener's attached camera."""
+        """Set the camera's work light without changing other light settings."""
         async with asyncio.timeout(15):
             _LOGGER.debug(
                 "Reading camera light settings before requesting power %s", "on" if on else "off"
@@ -235,7 +240,12 @@ class MyQClient:
             if not isinstance(raw_item, dict):
                 raise MyQApiError("MyQ returned an invalid device")
             item = cast(dict[str, object], raw_item)
-            match item.get("device_family"):
+            raw_type = item.get("device_type")
+            device_type = raw_type.lower() if isinstance(raw_type, str) else None
+            family = item.get("device_family")
+            if device_type == WORKLIGHT_CAMERA_TYPE:
+                family = "camera"
+            match family:
                 case "garagedoor":
                     door_items.append(item)
                 case "lamp":
@@ -250,6 +260,7 @@ class MyQClient:
                             _online(item.get("state")),
                             model if isinstance(model, str) else None,
                             name if isinstance(name, str) else None,
+                            device_type,
                         )
         return MyQDevices(
             doors=tuple(
