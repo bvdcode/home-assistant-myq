@@ -2,6 +2,36 @@
 
 <!-- version list -->
 
+## v0.2.22 (2026-11-30)
+
+Add debug logging for myQ device discovery
+
+- Log the full /Devices response at DEBUG during device refreshes
+
+
+## v0.2.21 (2026-11-30)
+
+Add garage work light diagnostics
+
+- Log the camera's reported light types and switch states when the work light control is used
+- Log when a settings update is attempted and when myQ rejects an unsupported operation
+- Document how to compare camera light states with the wall control
+
+
+## v0.2.20 (2026-11-29)
+
+Add garage opener work light control
+
+- Add a Home Assistant light entity that sends on/off commands through the attached camera when it supports Worklight.
+
+
+## v0.2.19 (2026-11-28)
+
+Prevent unnecessary myQ reauthentication
+
+- Treat HTTP 403 on optional opener settings as a setting access denial.
+
+
 ## v0.2.18 (2026-11-28)
 
 Add opener settings and improve sign-in error handling
