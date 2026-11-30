@@ -2,6 +2,13 @@
 
 <!-- version list -->
 
+## v0.2.22 (2026-11-30)
+
+Add debug logging for myQ device discovery
+
+- Log the full /Devices response at DEBUG during device refreshes
+
+
 ## v0.2.21 (2026-11-30)
 
 Add garage work light diagnostics
