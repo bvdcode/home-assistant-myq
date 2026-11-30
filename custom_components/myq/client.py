@@ -223,6 +223,7 @@ class MyQClient:
             "GET",
             f"{DEVICES_BASE_URL}/api/v6.2/Accounts/{account.account_id}/Devices",
         )
+        _LOGGER.debug("myQ devices response: %r", payload)
         raw_items = payload.get("items")
         if not isinstance(raw_items, list):
             raise MyQApiError("MyQ device discovery returned no item list")
