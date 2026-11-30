@@ -1,6 +1,7 @@
 """Standalone light discovery and account-scoped command contracts."""
 
 import json
+import logging
 from dataclasses import replace
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock
@@ -261,4 +262,26 @@ async def test_work_light_does_not_write_with_misaligned_light_settings() -> Non
     with pytest.raises(MyQApiError, match="inconsistent work light settings"):
         await _client(session).async_set_worklight(MyQCamera("TC-0005-10000001"), on=True)
 
+    assert [call.method for call in session.calls] == ["GET"]
+
+
+async def test_work_light_debug_log_reports_only_light_types_and_states(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    metadata = {
+        "id": "10000001",
+        "alias": "private-camera-alias",
+        "capabilities": {"lightList": [{"type": "nightlight"}, {"type": "spotlight"}]},
+        "settings": {"lightList": [{"switchState": "program"}, {"switchState": "off"}]},
+    }
+    session = FakeSession(request_responses=[FakeResponse("", body=json.dumps(metadata))])
+    with (
+        caplog.at_level(logging.DEBUG, logger="custom_components.myq"),
+        pytest.raises(MyQUnsupportedDeviceError),
+    ):
+        await _client(session).async_set_worklight(MyQCamera("TC-0005-10000001"), on=True)
+
+    assert "types=['nightlight', 'spotlight'], switch states=['program', 'off']" in caplog.text
+    assert "private-camera-alias" not in caplog.text
+    assert "10000001" not in caplog.text
     assert [call.method for call in session.calls] == ["GET"]

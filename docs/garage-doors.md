@@ -51,3 +51,10 @@ polling schedule.
 Openers that report a work light and an attached camera have a **Work light**
 control. The integration checks the camera's capabilities when you use the
 control. The camera must report work light support for the command to succeed.
+
+To troubleshoot this control, enable debug logging on the MyQ integration.
+Turn the lamp off at the wall, wait for the **Work light** binary sensor to
+show off, then call `light.turn_off` on the opener's **Work light** entity.
+Repeat with the wall light on and `light.turn_on`. Turn off debug logging to
+download the log. Compare the two `Camera light types` lines. Each switch
+state corresponds to the light type at the same position.
