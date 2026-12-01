@@ -57,7 +57,7 @@
       },
       "browser": {
         "title": "Se connecter avec un navigateur",
-        "description": "[Ouvrez la page de connexion MyQ]({authorization_url}) dans un navigateur et connectez-vous avec {email}. Lorsque le navigateur tente d'ouvrir `com.myqops://android`, copiez l'adresse de rappel complète et collez-la ci-dessous. Si aucune adresse n'apparaît, appuyez sur F12, ouvrez la console du navigateur, recherchez le message `Failed to launch 'com.myqops://android?...'` et copiez-en l'adresse complète. Le lien expire au bout de 10 minutes.",
+        "description": "[Ouvrez la page de connexion MyQ]({authorization_url}) dans un navigateur et connectez-vous avec {email}. Lorsque le navigateur tente d'ouvrir `com.myqops://android`, copiez l'adresse de rappel complète et collez-la ci-dessous. Si aucune adresse n'apparaît, appuyez sur F12, ouvrez la console du navigateur, recherchez le message `Failed to launch 'com.myqops://android?...'` et copiez-en l'adresse complète. Le lien expire au bout de 10 minutes.\n\nSi MyQ affiche **Access denied** après le choix de la vérification par SMS ou par e-mail, connectez-vous directement à votre compte MyQ et configurez une méthode de vérification de secours avec un numéro de téléphone ou une adresse e-mail. Réessayez ensuite de vous connecter depuis Home Assistant.",
         "data": {
           "callback_url": "Adresse de rappel"
         }

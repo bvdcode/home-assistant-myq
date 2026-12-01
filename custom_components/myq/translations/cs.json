@@ -57,7 +57,7 @@
       },
       "browser": {
         "title": "Přihlásit se přes prohlížeč",
-        "description": "[Otevřete přihlášení MyQ]({authorization_url}) v prohlížeči a přihlaste se jako {email}. Když se prohlížeč pokusí otevřít `com.myqops://android`, zkopírujte celou adresu zpětného volání a vložte ji níže. Pokud se žádná adresa nezobrazí, stiskněte F12, otevřete konzoli prohlížeče, najděte zprávu `Failed to launch 'com.myqops://android?...'` a zkopírujte z ní celou adresu. Platnost odkazu vyprší za 10 minut.",
+        "description": "[Otevřete přihlášení MyQ]({authorization_url}) v prohlížeči a přihlaste se jako {email}. Když se prohlížeč pokusí otevřít `com.myqops://android`, zkopírujte celou adresu zpětného volání a vložte ji níže. Pokud se žádná adresa nezobrazí, stiskněte F12, otevřete konzoli prohlížeče, najděte zprávu `Failed to launch 'com.myqops://android?...'` a zkopírujte z ní celou adresu. Platnost odkazu vyprší za 10 minut.\n\nPokud MyQ po výběru ověření přes SMS nebo e-mail zobrazí **Access denied**, přihlaste se přímo ke svému účtu MyQ a nastavte záložní způsob ověření pomocí telefonního čísla nebo e-mailové adresy. Poté se zkuste znovu přihlásit z Home Assistantu.",
         "data": {
           "callback_url": "Adresa zpětného volání"
         }

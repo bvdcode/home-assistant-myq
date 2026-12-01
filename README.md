@@ -65,6 +65,10 @@ blocks the automatic flow. Enter the account email address, complete
 authentication on the MyQ website, and paste the resulting
 `com.myqops://android` callback address into Home Assistant.
 
+If MyQ shows **Access denied** after you select SMS or email verification, sign
+in to your MyQ account directly and set up a backup verification method using
+a phone number or email address. Then try signing in again from Home Assistant.
+
 If the callback address does not appear, press **F12**, open the browser
 console, and find the message that starts with
 `Failed to launch 'com.myqops://android?` and says that the scheme does not

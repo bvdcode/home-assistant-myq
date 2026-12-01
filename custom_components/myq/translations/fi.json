@@ -57,7 +57,7 @@
       },
       "browser": {
         "title": "Kirjaudu selaimella",
-        "description": "[Avaa MyQ:n kirjautumissivu]({authorization_url}) selaimessa ja kirjaudu tilillä {email}. Kun selain yrittää avata osoitteen `com.myqops://android`, kopioi koko palautusosoite ja liitä se alle. Jos osoitetta ei näy, paina F12, avaa selaimen konsoli, etsi viesti `Failed to launch 'com.myqops://android?...'` ja kopioi siitä koko osoite. Linkki vanhenee 10 minuutin kuluttua.",
+        "description": "[Avaa MyQ:n kirjautumissivu]({authorization_url}) selaimessa ja kirjaudu tilillä {email}. Kun selain yrittää avata osoitteen `com.myqops://android`, kopioi koko palautusosoite ja liitä se alle. Jos osoitetta ei näy, paina F12, avaa selaimen konsoli, etsi viesti `Failed to launch 'com.myqops://android?...'` ja kopioi siitä koko osoite. Linkki vanhenee 10 minuutin kuluttua.\n\nJos MyQ näyttää ilmoituksen **Access denied**, kun olet valinnut vahvistuksen tekstiviestillä tai sähköpostilla, kirjaudu suoraan MyQ-tilillesi ja määritä varavahvistustavaksi puhelinnumero tai sähköpostiosoite. Yritä sitten kirjautua uudelleen Home Assistantista.",
         "data": {
           "callback_url": "Palautusosoite"
         }

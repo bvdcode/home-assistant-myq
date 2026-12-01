@@ -57,7 +57,7 @@
       },
       "browser": {
         "title": "Entrar com um navegador",
-        "description": "[Abra o login do MyQ]({authorization_url}) em um navegador e entre com {email}. Quando o navegador tentar abrir `com.myqops://android`, copie o endereço de retorno completo e cole-o abaixo. Se nenhum endereço aparecer, pressione F12, abra o console do navegador, encontre a mensagem `Failed to launch 'com.myqops://android?...'` e copie dela o endereço completo. O link expira em 10 minutos.",
+        "description": "[Abra o login do MyQ]({authorization_url}) em um navegador e entre com {email}. Quando o navegador tentar abrir `com.myqops://android`, copie o endereço de retorno completo e cole-o abaixo. Se nenhum endereço aparecer, pressione F12, abra o console do navegador, encontre a mensagem `Failed to launch 'com.myqops://android?...'` e copie dela o endereço completo. O link expira em 10 minutos.\n\nSe o MyQ mostrar **Access denied** depois que você escolher a verificação por SMS ou e-mail, entre diretamente na sua conta MyQ e configure um número de telefone ou um endereço de e-mail como método de verificação de backup. Depois, tente entrar novamente pelo Home Assistant.",
         "data": {
           "callback_url": "Endereço de retorno"
         }

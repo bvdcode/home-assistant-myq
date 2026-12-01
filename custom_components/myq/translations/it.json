@@ -57,7 +57,7 @@
       },
       "browser": {
         "title": "Accedi con un browser",
-        "description": "[Apri la pagina di accesso di MyQ]({authorization_url}) in un browser e accedi con {email}. Quando il browser prova ad aprire `com.myqops://android`, copia l'indirizzo di callback completo e incollalo qui sotto. Se non compare alcun indirizzo, premi F12, apri la console del browser, trova il messaggio `Failed to launch 'com.myqops://android?...'` e copia da lì l'indirizzo completo. Il link scade dopo 10 minuti.",
+        "description": "[Apri la pagina di accesso di MyQ]({authorization_url}) in un browser e accedi con {email}. Quando il browser prova ad aprire `com.myqops://android`, copia l'indirizzo di callback completo e incollalo qui sotto. Se non compare alcun indirizzo, premi F12, apri la console del browser, trova il messaggio `Failed to launch 'com.myqops://android?...'` e copia da lì l'indirizzo completo. Il link scade dopo 10 minuti.\n\nSe MyQ mostra **Access denied** dopo aver scelto la verifica tramite SMS o email, accedi direttamente al tuo account MyQ e configura un metodo di verifica di riserva con un numero di telefono o un indirizzo email. Prova quindi ad accedere di nuovo da Home Assistant.",
         "data": {
           "callback_url": "Indirizzo di callback"
         }
