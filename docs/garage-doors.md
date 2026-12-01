@@ -6,12 +6,21 @@ off when MyQ confirms the door is closed and on for other known positions,
 including while the door is moving. Unknown states stay unknown. An offline
 or missing door is unavailable.
 
-Enable immediate **Push** notifications for opening and closing in the MyQ app
-to receive garage door changes in Home Assistant, including changes from a
-remote or wall button. Home Assistant receives these notifications directly.
+## Faster updates with MyQ notifications
 
-Home Assistant also polls MyQ every two minutes and refreshes the list of accounts
-every 15 minutes. The cover and sensors share those requests.
+1. In the MyQ app, tap the gear icon or your initials and open **Notifications**
+   or **Notification and Alerts**.
+2. Select your garage door. Edit an existing rule or tap **Add notification**.
+3. Set up alerts for both opening and closing. Select **Immediately** and
+   enable **Push Notification** for each alert, then save.
+
+The cover and **Door open** sensor update as soon as Home Assistant receives
+the event, including when you use a remote or wall button. Repeat the setup for
+each garage door. See the [MyQ notification setup guide](https://support.chamberlaingroup.com/s/myq-app/alerts).
+
+Home Assistant shares a device check across the cover and sensors every two
+minutes. If push is off or an event is missed, the next successful check updates
+the door state. The account list is cached for 15 minutes.
 
 ## After an open or close command
 
