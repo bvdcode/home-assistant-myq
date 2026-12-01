@@ -13,6 +13,13 @@ def auto_enable_custom_integrations(
     del enable_custom_integrations
 
 
+@pytest.fixture(autouse=True)
+def mock_push_subscription() -> Generator[None]:
+    with patch("custom_components.myq.MyQPushSubscription", autospec=True) as push:
+        push.return_value.async_run.return_value = None
+        yield
+
+
 @pytest.fixture
 def mock_login_session() -> Generator[MagicMock]:
     with (

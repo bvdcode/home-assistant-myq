@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import TypedDict
 
 WORKLIGHT_CAMERA_TYPE = "sgcwlcam1"
@@ -146,6 +147,7 @@ class MyQDevices:
     doors: tuple[GarageDoor, ...] = ()
     cameras: tuple[MyQCamera, ...] = ()
     lights: tuple[MyQLight, ...] = ()
+    requested_at_by_account: Mapping[str, float] = field(default_factory=dict)
 
     @property
     def standalone_cameras(self) -> tuple[MyQCamera, ...]:

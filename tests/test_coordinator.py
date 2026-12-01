@@ -2,16 +2,17 @@ import asyncio
 from collections.abc import AsyncGenerator
 from dataclasses import replace
 from datetime import timedelta
-from typing import Literal
+from typing import Literal, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from aiohttp import ClientConnectionError
+from aiohttp import ClientConnectionError, ClientSession
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.myq.client import MyQClient
 from custom_components.myq.const import (
     COMMAND_UPDATE_INITIAL_INTERVAL,
     COMMAND_UPDATE_INTERVAL,
@@ -22,6 +23,9 @@ from custom_components.myq.const import (
 from custom_components.myq.coordinator import MyQDataUpdateCoordinator
 from custom_components.myq.exceptions import MyQApiError, MyQAuthenticationError
 from custom_components.myq.models import GarageDoor, MyQCamera, MyQDevices
+from custom_components.myq.push_receiver import DoorPushEvent
+
+from .http import FakeResponse, FakeSession
 
 DOOR = GarageDoor("account-1", "door-1", "Garage", None, "closed", True)
 
@@ -61,6 +65,62 @@ async def command_updates(
     coordinator = MyQDataUpdateCoordinator(hass, MockConfigEntry(), client)
     coordinator.data = {DOOR.serial_number: DOOR}
     yield coordinator, client
+    await coordinator.async_shutdown()
+
+
+async def test_external_push_updates_state_without_polling(
+    command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = command_updates
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", "other-account", "open", 2))
+    assert coordinator.data["door-1"].door_state == "closed"
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "open", 2))
+    assert coordinator.data["door-1"].door_state == "open"
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "closed", 1))
+    assert coordinator.data["door-1"].door_state == "open"
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "closed", 3))
+    assert coordinator.data["door-1"].door_state == "closed"
+    assert coordinator.update_interval == DEFAULT_UPDATE_INTERVAL
+    client.async_get_devices.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("during_account_discovery", "expected_state"), [(True, "closed"), (False, "open")]
+)
+async def test_poll_orders_push_against_the_device_request(
+    hass: HomeAssistant, during_account_discovery: bool, expected_state: str
+) -> None:
+    class PushResponse(FakeResponse):
+        async def read(self) -> bytes:
+            event_time = 100 if during_account_discovery else 102
+            coordinator.async_apply_door_push(
+                DoorPushEvent("door-1", "account-1", "open", event_time)
+            )
+            return await super().read()
+
+    accounts_response = PushResponse if during_account_discovery else FakeResponse
+    devices_response = FakeResponse if during_account_discovery else PushResponse
+    session = FakeSession(
+        request_responses=[
+            accounts_response("", body='{"accounts":[{"id":"account-1"}]}'),
+            devices_response(
+                "",
+                body='{"items":[{"device_family":"garagedoor","serial_number":"door-1",'
+                '"state":{"door_state":"closed","online":true}}]}',
+            ),
+        ]
+    )
+    auth = MagicMock()
+    auth.async_access_token = AsyncMock(return_value="access")
+    client = MyQClient(cast(ClientSession, session), auth)
+    coordinator = MyQDataUpdateCoordinator(hass, MockConfigEntry(), client)
+    coordinator.data = {DOOR.serial_number: DOOR}
+
+    with patch("custom_components.myq.client.time", return_value=101):
+        await coordinator.async_refresh()
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "open", 100))
+    assert coordinator.data["door-1"].door_state == expected_state
+    assert len(session.calls) == 2
     await coordinator.async_shutdown()
 
 

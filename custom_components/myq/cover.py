@@ -39,6 +39,11 @@ class MyQGarageDoor(MyQEntity, CoverEntity):
     _attr_translation_key = "garage_door"
 
     @property
+    def available(self) -> bool:
+        """Expose a position confirmed by polling or push."""
+        return self.coordinator.door_position_available(self._serial_number)
+
+    @property
     def is_closed(self) -> bool | None:
         """Treat pending movement as open until discovery confirms the position."""
         if self.coordinator.command_motion(self._serial_number) is not None:

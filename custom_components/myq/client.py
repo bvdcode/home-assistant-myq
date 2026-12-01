@@ -4,7 +4,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
-from time import monotonic
+from time import monotonic, time
 from typing import Literal, Never, cast
 from urllib.parse import quote
 
@@ -18,6 +18,7 @@ from .const import (
     DEVICES_BASE_URL,
     GARAGE_DEVICES_BASE_URL,
     LIGHT_DEVICES_BASE_URL,
+    NOTIFICATIONS_BASE_URL,
     TEND_API_BASE_URL,
     TEND_LOCALE,
     TEND_PARTNER_ID,
@@ -131,6 +132,33 @@ class MyQClient:
             doors=tuple(door for group in groups for door in group.doors),
             cameras=tuple(cameras.values()),
             lights=tuple(light for group in groups for light in group.lights),
+            requested_at_by_account={
+                account_id: at
+                for group in groups
+                for account_id, at in group.requested_at_by_account.items()
+            },
+        )
+
+    async def async_register_push(self, receiver_id: str, token: str) -> None:
+        """Bind the entry's push receiver to the authenticated user."""
+        await self._async_request(
+            "PUT",
+            _push_url(receiver_id),
+            json_body={
+                "platform": "Android",
+                "product": "myq-android",
+                "model": "Home Assistant",
+                "os_version": "11",
+                "app_version": APP_VERSION,
+                "push_notification_token": token,
+            },
+            allow_redirects=False,
+        )
+
+    async def async_unregister_push(self, receiver_id: str) -> None:
+        """Remove the entry's push receiver, including an already removed receiver."""
+        await self._async_request(
+            "DELETE", _push_url(receiver_id), allow_redirects=False, allow_missing=True
         )
 
     async def async_open_door(self, door: GarageDoor) -> None:
@@ -222,9 +250,16 @@ class MyQClient:
         self,
         account: MyQAccount,
     ) -> MyQDevices:
+        requested_at = 0.0
+
+        def record_request_start(at: float) -> None:
+            nonlocal requested_at
+            requested_at = at
+
         payload = await self._async_request_json(
             "GET",
             f"{DEVICES_BASE_URL}/api/v6.2/Accounts/{account.account_id}/Devices",
+            on_request_start=record_request_start,
         )
         _LOGGER.debug("myQ devices response: %r", payload)
         raw_items = payload.get("items")
@@ -266,6 +301,7 @@ class MyQClient:
             ),
             cameras=tuple(cameras.values()),
             lights=tuple(lights),
+            requested_at_by_account={account.account_id: requested_at},
         )
 
     async def async_read_opener_setting(
@@ -309,14 +345,21 @@ class MyQClient:
         await self._async_request("PUT", _opener_url(door, command))
 
     async def _async_request_json(
-        self, method: str, url: str, headers: HeadersFn | None = None, *, bounded: bool = False
+        self,
+        method: str,
+        url: str,
+        headers: HeadersFn | None = None,
+        *,
+        bounded: bool = False,
+        on_request_start: Callable[[float], None] | None = None,
     ) -> dict[str, object]:
-        body = (
-            await self._async_request(
-                method, url, headers, allow_redirects=False, max_body_bytes=1_024_000
-            )
-            if bounded
-            else await self._async_request(method, url, headers)
+        body = await self._async_request(
+            method,
+            url,
+            headers,
+            allow_redirects=False if bounded else None,
+            max_body_bytes=1_024_000 if bounded else None,
+            on_request_start=on_request_start,
         )
         try:
             parsed = json.loads(body)
@@ -335,11 +378,15 @@ class MyQClient:
         json_body: dict[str, object] | None = None,
         allow_redirects: bool | None = None,
         max_body_bytes: int | None = None,
+        allow_missing: bool = False,
+        on_request_start: Callable[[float], None] | None = None,
     ) -> bytes:
         self._request_cooldown.check(url)
         access_token = await self._auth.async_access_token()
         self._request_cooldown.check(url)
         request_headers = (headers or _api_headers)(access_token)
+        if on_request_start is not None:
+            on_request_start(time())
         if allow_redirects is None:
             request = self._session.request(method, url, headers=request_headers)
         else:
@@ -361,7 +408,9 @@ class MyQClient:
                         raise MyQApiError("MyQ response exceeds size limit")
                 body = bytes(received)
             self._request_cooldown.check_response(url, response.status, response.headers)
-            if response.status >= (300 if allow_redirects is False else 400):
+            if response.status >= (300 if allow_redirects is False else 400) and not (
+                allow_missing and response.status == 404
+            ):
                 _raise_api_error(response.status, body)
             return body
 
@@ -387,6 +436,10 @@ def _opener_url(door: GarageDoor, path: str) -> str:
         f"{GARAGE_DEVICES_BASE_URL}/api/v6.0/accounts/{quote(door.account_id, safe='')}/"
         f"door_openers/{quote(door.serial_number, safe='')}/{path}"
     )
+
+
+def _push_url(receiver_id: str) -> str:
+    return f"{NOTIFICATIONS_BASE_URL}/api/v6.0/notifications/phones/{quote(receiver_id, safe='')}"
 
 
 def _camera_alias(camera: MyQCamera, payload: dict[str, object]) -> str:

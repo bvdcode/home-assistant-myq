@@ -18,6 +18,7 @@ DEFAULT_MFA_METHOD: Final = MFA_METHOD_EMAIL
 IDENTITY_BASE_URL: Final = "https://partner-identity.myq-cloud.com"
 ACCOUNTS_BASE_URL: Final = "https://accounts.myq-cloud.com"
 DEVICES_BASE_URL: Final = "https://devices.myq-cloud.com"
+NOTIFICATIONS_BASE_URL: Final = "https://notifications.myq-cloud.com"
 GARAGE_DEVICES_BASE_URL: Final = "https://account-devices-gdo.myq-cloud.com"
 LIGHT_DEVICES_BASE_URL: Final = "https://account-devices-lamp.myq-cloud.com"
 TEND_API_BASE_URL: Final = "https://media.hubs.tend-us.tendplatform.com/cxs/api"

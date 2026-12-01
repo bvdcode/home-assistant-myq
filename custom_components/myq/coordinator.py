@@ -1,5 +1,6 @@
 import logging
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from time import monotonic
 from typing import Literal, assert_never
@@ -22,6 +23,7 @@ from .const import (
 from .exceptions import MyQApiError, MyQAuthenticationError, MyQRateLimitError
 from .keypad_diagnostics import KeypadDiagnostics
 from .models import GarageDoor, MyQCamera, MyQLight
+from .push_receiver import DoorPushEvent
 from .runtime import MyQConfigEntry, MyQCoordinatorData
 
 _LOGGER = logging.getLogger(__name__)
@@ -56,6 +58,9 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         self.lights: dict[str, MyQLight] = {}
         self._pending_commands: dict[str, _PendingCommand] = {}
         self._failure_retry_interval = DEFAULT_UPDATE_INTERVAL
+        self._inventory_requested_at: Mapping[str, float] = {}
+        self._door_push_events: dict[str, DoorPushEvent] = {}
+        self._push_available_doors: set[str] = set()
 
         self.keypad_diagnostics = KeypadDiagnostics(
             hass,
@@ -102,7 +107,44 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
             return None
         return command.motion
 
+    def door_position_available(self, serial_number: str) -> bool:
+        """Treat a fresh push as confirmation of the position during a polling failure."""
+        door = self.data.get(serial_number)
+        return (
+            door is not None
+            and door.online is not False
+            and (self.last_update_success or serial_number in self._push_available_doors)
+        )
+
+    @callback
+    def async_apply_door_push(self, event: DoorPushEvent) -> None:
+        """Apply a recent notification without issuing or rescheduling a cloud request."""
+        door = self.data.get(event.serial_number)
+        if (
+            door is None
+            or door.online is False
+            or (event.account_id and event.account_id != door.account_id)
+            or event.sent_at < self._inventory_requested_at.get(door.account_id, 0.0)
+        ):
+            return
+        previous = self._door_push_events.get(event.serial_number)
+        if previous and previous.sent_at >= event.sent_at:
+            return
+
+        was_available = self.door_position_available(event.serial_number)
+        self._door_push_events[event.serial_number] = event
+        if not self.last_update_success:
+            self._push_available_doors.add(event.serial_number)
+        command = self._pending_commands.get(event.serial_number)
+        if command and event.state in (command.target_state, "stopped"):
+            command.motion = None
+        elif event.state == door.door_state and was_available:
+            return
+        self.data = {**self.data, event.serial_number: replace(door, door_state=event.state)}
+        self.async_update_listeners()
+
     async def _async_update_data(self) -> MyQCoordinatorData:
+        pushes_at_request = self._door_push_events.copy()
         pending_at_request = self._pending_commands.copy()
         try:
             devices = await self.client.async_get_devices()
@@ -129,6 +171,22 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         self.cameras = {camera.serial_number: camera for camera in devices.standalone_cameras}
         self.lights = {light.serial_number: light for light in devices.lights}
         data = {door.serial_number: door for door in devices.doors}
+        self._inventory_requested_at = devices.requested_at_by_account
+        self._push_available_doors.clear()
+        self._door_push_events = {
+            serial: event for serial, event in self._door_push_events.items() if serial in data
+        }
+        for serial, event in self._door_push_events.items():
+            door = data[serial]
+            requested_at = self._inventory_requested_at.get(door.account_id)
+            if (
+                pushes_at_request.get(serial) is not event
+                and requested_at is not None
+                and event.sent_at >= requested_at
+                and (not event.account_id or event.account_id == door.account_id)
+                and door.online is not False
+            ):
+                data[serial] = replace(door, door_state=event.state)
         now = monotonic()
         for serial_number, command in pending_at_request.items():
             if self._pending_commands.get(serial_number) is not command:

@@ -24,6 +24,7 @@ The integration provides:
 - vacation mode, work-light, fault, cycle-count, and activation diagnostics
   when provided by MyQ;
 - snapshots from attached and standalone cameras and experimental live video for TC cameras;
+- push updates for garage doors with MyQ open and close notifications enabled;
 - cloud polling every 2 minutes, temporarily more frequently after a command.
 
 ## Requirements
