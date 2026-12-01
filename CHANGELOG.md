@@ -2,6 +2,16 @@
 
 <!-- version list -->
 
+## v0.2.23 (2026-12-01)
+
+Fix Work Light discovery and camera option reloads
+
+- Show Work Light controls only for cameras identified by myQ as Work Light devices.
+- Read the switch state from the camera and keep the opener lamp sensor independent.
+- Toggle Work Light using the camera's latest reported state.
+- Reload the integration through Home Assistant when the camera transport policy changes.
+
+
 ## v0.2.22 (2026-11-30)
 
 Add debug logging for myQ device discovery
