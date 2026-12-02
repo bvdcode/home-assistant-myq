@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.2.24 (2026-12-02)
+
+Add push updates for garage doors
+
+- Receive garage door state updates through Firebase push.
+- Document how to enable immediate open and close notifications.
+- Add the backup verification workaround to browser sign-in guidance.
+
+
 ## v0.2.23 (2026-12-01)
 
 Fix Work Light discovery and camera option reloads
