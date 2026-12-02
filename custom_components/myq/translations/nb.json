@@ -57,7 +57,7 @@
       },
       "browser": {
         "title": "Logg inn i en nettleser",
-        "description": "[Åpne MyQ-innlogging]({authorization_url}) i en nettleser og logg inn med {email}. Når nettleseren prøver å åpne `com.myqops://android`, kopierer du hele tilbakekallingsadressen og limer den inn nedenfor. Hvis ingen adresse vises, trykker du på F12, åpner nettleserkonsollen, finner meldingen `Failed to launch 'com.myqops://android?...'` og kopierer hele adressen fra den. Lenken utløper etter 10 minutter.",
+        "description": "[Åpne MyQ-innlogging]({authorization_url}) i en nettleser og logg inn med {email}. Når nettleseren prøver å åpne `com.myqops://android`, kopierer du hele tilbakekallingsadressen og limer den inn nedenfor. Hvis ingen adresse vises, trykker du på F12, åpner nettleserkonsollen, finner meldingen `Failed to launch 'com.myqops://android?...'` og kopierer hele adressen fra den. Lenken utløper etter 10 minutter.\n\nHvis MyQ viser **Access denied** etter at du har valgt bekreftelse via SMS eller e-post, logger du inn direkte på MyQ-kontoen din og setter opp en alternativ bekreftelsesmetode med et telefonnummer eller en e-postadresse. Prøv deretter å logge inn på nytt fra Home Assistant.",
         "data": {
           "callback_url": "Tilbakekallingsadresse"
         }

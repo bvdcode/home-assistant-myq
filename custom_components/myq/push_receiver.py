@@ -1,0 +1,176 @@
+"""Receive garage door notifications addressed to this installation."""
+
+from asyncio import Event
+from base64 import urlsafe_b64encode
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from secrets import token_bytes
+from typing import Final, Literal, TypedDict
+
+from aiohttp import ClientSession, ClientTimeout
+from firebase_messaging import FcmPushClient, FcmPushClientConfig, FcmRegisterConfig
+from firebase_messaging.const import GCM_REGISTER_URL
+from firebase_messaging.fcmregister import FcmRegister
+from firebase_messaging.proto.mcs_pb2 import DataMessageStanza, LoginResponse
+from google.protobuf.message import DecodeError, Message
+
+PUSH_SENDER_ID: Final = "251499575148"
+_CHROME_VERSION: Final = "158.0.8127.36"
+_REQUEST_TIMEOUT: Final = ClientTimeout(total=15)
+_APP_ID_ALPHABET: Final = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
+
+
+class ReceiverIdentity(TypedDict):
+    """Stable identity and credentials of a single push receiver."""
+
+    app_id: str
+    instance_id: str
+    android_id: str
+    security_token: str
+
+
+@dataclass(frozen=True, slots=True)
+class DoorPushEvent:
+    """A reported door position and the time its notification was sent."""
+
+    serial_number: str
+    account_id: str | None
+    state: Literal["open", "closed", "stopped"]
+    sent_at: float
+
+
+class PushReceiverError(Exception):
+    """A push receiver could not be registered or connected."""
+
+
+def _config() -> FcmRegisterConfig:
+    return FcmRegisterConfig("", "", "", PUSH_SENDER_ID, chrome_version=_CHROME_VERSION)
+
+
+async def async_create_identity(session: ClientSession) -> ReceiverIdentity:
+    """Check in a fresh receiver and generate its application and instance IDs."""
+    try:
+        checkin: Mapping[str, object] | None = await FcmRegister(
+            _config(), http_client_session=session
+        ).gcm_check_in()
+    except DecodeError as error:
+        raise PushReceiverError("Google check-in returned an invalid response") from error
+    if checkin is None:
+        raise PushReceiverError("Google check-in failed")
+    android_id = checkin.get("androidId")
+    security_token = checkin.get("securityToken")
+    if not isinstance(android_id, str) or not isinstance(security_token, str):
+        raise PushReceiverError("Google check-in returned incomplete credentials")
+    instance_id = bytearray(token_bytes(8))
+    instance_id[0] = (instance_id[0] & 0x0F) | 0x70
+    return ReceiverIdentity(
+        app_id=token_bytes(16).hex().translate(_APP_ID_ALPHABET),
+        instance_id=urlsafe_b64encode(instance_id).rstrip(b"=").decode("ascii"),
+        android_id=android_id,
+        security_token=security_token,
+    )
+
+
+async def async_get_push_token(session: ClientSession, identity: ReceiverIdentity) -> str:
+    """Register this instance ID with Google for the myQ notification sender."""
+    result = await _async_instance_request(session, identity, delete=False)
+    if not result.startswith("token=") or not (token := result.removeprefix("token=")):
+        raise PushReceiverError("Google did not issue a push token")
+    return token
+
+
+async def async_revoke_push_token(session: ClientSession, identity: ReceiverIdentity) -> None:
+    """Revoke the Google registration for an account that was removed."""
+    result = await _async_instance_request(session, identity, delete=True)
+    if result.startswith("Error="):
+        raise PushReceiverError("Google did not revoke the push registration")
+
+
+async def _async_instance_request(
+    session: ClientSession, identity: ReceiverIdentity, *, delete: bool
+) -> str:
+    data = {
+        "app": identity["app_id"],
+        "appid": identity["instance_id"],
+        "device": identity["android_id"],
+        "gmsv": _CHROME_VERSION.split(".", 1)[0],
+        "scope": "GCM",
+        "sender": PUSH_SENDER_ID,
+        "X-scope": "GCM",
+    }
+    if delete:
+        data.update({"delete": "true", "X-delete": "true"})
+    async with session.post(
+        GCM_REGISTER_URL,
+        data=data,
+        headers={
+            "Authorization": f"AidLogin {identity['android_id']}:{identity['security_token']}",
+        },
+        timeout=_REQUEST_TIMEOUT,
+        allow_redirects=False,
+    ) as response:
+        if response.status != 200:
+            raise PushReceiverError(f"Google registration returned HTTP {response.status}")
+        return (await response.text()).strip()
+
+
+class MyQPushReceiver(FcmPushClient):
+    """Handle data messages on the existing Google connection and ACK path."""
+
+    def __init__(
+        self, identity: ReceiverIdentity, on_event: Callable[[DoorPushEvent], None]
+    ) -> None:
+        super().__init__(
+            self._unused_message_callback,
+            _config(),
+            credentials={
+                "gcm": {
+                    "android_id": identity["android_id"],
+                    "security_token": identity["security_token"],
+                },
+            },
+            config=FcmPushClientConfig(
+                server_heartbeat_interval=300,
+                client_heartbeat_interval=300,
+                heartbeat_ack_timeout=30,
+            ),
+        )
+        self._app_id = identity["app_id"]
+        self._on_event = on_event
+        self._connected = Event()
+
+    async def async_wait_connected(self) -> None:
+        """Wait for Google to acknowledge the listener's login."""
+        await self._connected.wait()
+
+    async def _handle_message(self, msg: Message) -> None:
+        await super()._handle_message(msg)
+        if isinstance(msg, LoginResponse) and self.is_started():
+            self._connected.set()
+
+    @staticmethod
+    def _unused_message_callback(
+        _data: Mapping[str, object], _message_id: str, _context: object
+    ) -> None:
+        pass
+
+    def _handle_data_message(self, msg: DataMessageStanza) -> None:
+        sender: object = getattr(msg, "from")
+        if sender != PUSH_SENDER_ID or msg.category != self._app_id or msg.sent <= 0:
+            return
+        payload = {item.key: item.value for item in msg.app_data}
+        if (payload.get("type"), payload.get("subType")) != ("device", "deviceaction"):
+            return
+        if not (serial := payload.get("serial_number")):
+            return
+        state: Literal["open", "closed", "stopped"]
+        match payload.get("notificationType"):
+            case "Open":
+                state = "open"
+            case "Closed":
+                state = "closed"
+            case "Stopped":
+                state = "stopped"
+            case _:
+                return
+        self._on_event(DoorPushEvent(serial, payload.get("accountId"), state, msg.sent / 1000))

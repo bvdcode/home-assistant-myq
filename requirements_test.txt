@@ -1,5 +1,7 @@
+firebase-messaging==0.4.5
 ha-ffmpeg==3.2.2
 mypy==2.3.0
 PyTurboJPEG==1.8.3
 pytest-homeassistant-custom-component==0.13.348
 ruff==0.16.1
+types-protobuf==7.35.1.20261122

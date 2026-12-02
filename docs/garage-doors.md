@@ -6,9 +6,21 @@ off when MyQ confirms the door is closed and on for other known positions,
 including while the door is moving. Unknown states stay unknown. An offline
 or missing door is unavailable.
 
-Home Assistant polls MyQ every two minutes and refreshes the list of accounts
-every 15 minutes. The cover and sensors share those requests. A change made
-outside Home Assistant can take up to two minutes to appear.
+## Faster updates with MyQ notifications
+
+1. In the MyQ app, tap the gear icon or your initials and open **Notifications**
+   or **Notification and Alerts**.
+2. Select your garage door. Edit an existing rule or tap **Add notification**.
+3. Set up alerts for both opening and closing. Select **Immediately** and
+   enable **Push Notification** for each alert, then save.
+
+The cover and **Door open** sensor update as soon as Home Assistant receives
+the event, including when you use a remote or wall button. Repeat the setup for
+each garage door. See the [MyQ notification setup guide](https://support.chamberlaingroup.com/s/myq-app/alerts).
+
+Home Assistant shares a device check across the cover and sensors every two
+minutes. If push is off or an event is missed, the next successful check updates
+the door state. The account list is cached for 15 minutes.
 
 ## After an open or close command
 
@@ -27,8 +39,8 @@ for up to 60 seconds. A new command restarts this schedule for that door.
 Regular polling resumes when tracking finishes or the door becomes unavailable.
 After failed background updates, retries wait four, eight and then 15 minutes.
 MyQ can request a longer delay. A successful update restores the usual interval.
-If you disable polling in Home Assistant's system options, commands leave the
-last confirmed state on screen until you request a manual update.
+If you disable polling in Home Assistant's system options, the cover updates when
+it receives a notification or you request a manual update.
 
 ## Opener settings
 

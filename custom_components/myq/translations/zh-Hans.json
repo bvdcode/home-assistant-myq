@@ -57,7 +57,7 @@
       },
       "browser": {
         "title": "通过浏览器登录",
-        "description": "在浏览器中[打开 MyQ 登录页面]({authorization_url})，并使用 {email} 登录。当浏览器尝试打开 `com.myqops://android` 时，复制完整的回调地址并粘贴到下方。如果没有出现地址，请按 F12 打开浏览器控制台，找到 `Failed to launch 'com.myqops://android?...'` 消息，并从中复制完整地址。该链接将在 10 分钟后失效。",
+        "description": "在浏览器中[打开 MyQ 登录页面]({authorization_url})，并使用 {email} 登录。当浏览器尝试打开 `com.myqops://android` 时，复制完整的回调地址并粘贴到下方。如果没有出现地址，请按 F12 打开浏览器控制台，找到 `Failed to launch 'com.myqops://android?...'` 消息，并从中复制完整地址。该链接将在 10 分钟后失效。\n\n如果选择短信或电子邮件验证后，MyQ 显示 **Access denied**，请直接登录您的 MyQ 账户，并使用电话号码或电子邮件地址设置备用验证方式。然后从 Home Assistant 重新尝试登录。",
         "data": {
           "callback_url": "回调地址"
         }

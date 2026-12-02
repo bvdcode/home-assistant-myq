@@ -98,6 +98,13 @@ class MyQBinarySensor(MyQEntity, BinarySensorEntity):
         self._attr_unique_id = f"{door.serial_number}_{description.key}"
 
     @property
+    def available(self) -> bool:
+        """Accept push availability for the door position flag."""
+        if self.entity_description.key == "door_open":
+            return self.coordinator.door_position_available(self._serial_number)
+        return super().available
+
+    @property
     def is_on(self) -> bool | None:
         """Read the current flag from the coordinator discovery result."""
         door = self.door

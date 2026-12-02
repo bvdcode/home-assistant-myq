@@ -24,6 +24,7 @@ The integration provides:
 - vacation mode, work-light, fault, cycle-count, and activation diagnostics
   when provided by MyQ;
 - snapshots from attached and standalone cameras and experimental live video for TC cameras;
+- faster garage door updates with [MyQ push notifications enabled](docs/garage-doors.md#faster-updates-with-myq-notifications);
 - cloud polling every 2 minutes, temporarily more frequently after a command.
 
 ## Requirements
@@ -64,6 +65,10 @@ Browser sign-in is always available and is also offered automatically if MyQ
 blocks the automatic flow. Enter the account email address, complete
 authentication on the MyQ website, and paste the resulting
 `com.myqops://android` callback address into Home Assistant.
+
+If MyQ shows **Access denied** after you select SMS or email verification, sign
+in to your MyQ account directly and set up a backup verification method using
+a phone number or email address. Then try signing in again from Home Assistant.
 
 If the callback address does not appear, press **F12**, open the browser
 console, and find the message that starts with

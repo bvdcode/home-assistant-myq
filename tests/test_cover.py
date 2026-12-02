@@ -121,6 +121,7 @@ async def test_cancelled_door_command_stays_cancelled(operation: str) -> None:
 async def test_missing_door_has_no_state_and_cannot_receive_commands() -> None:
     entity, coordinator = _entity("closed")
     coordinator.data = {}
+    coordinator.door_position_available.return_value = False
 
     assert entity.available is False
     assert entity.is_closed is None

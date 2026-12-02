@@ -57,7 +57,7 @@
       },
       "browser": {
         "title": "Mit einem Browser anmelden",
-        "description": "Öffne die [MyQ-Anmeldung]({authorization_url}) in einem Browser und melde dich mit {email} an. Wenn der Browser versucht, `com.myqops://android` zu öffnen, kopiere die vollständige Rückrufadresse und füge sie unten ein. Falls keine Adresse angezeigt wird, drücke F12, öffne die Browserkonsole, suche die Meldung `Failed to launch 'com.myqops://android?...'` und kopiere daraus die vollständige Adresse. Der Link ist 10 Minuten gültig.",
+        "description": "Öffne die [MyQ-Anmeldung]({authorization_url}) in einem Browser und melde dich mit {email} an. Wenn der Browser versucht, `com.myqops://android` zu öffnen, kopiere die vollständige Rückrufadresse und füge sie unten ein. Falls keine Adresse angezeigt wird, drücke F12, öffne die Browserkonsole, suche die Meldung `Failed to launch 'com.myqops://android?...'` und kopiere daraus die vollständige Adresse. Der Link ist 10 Minuten gültig.\n\nWenn MyQ nach der Auswahl der Bestätigung per SMS oder E-Mail **Access denied** anzeigt, melde dich direkt bei deinem MyQ-Konto an und hinterlege eine Telefonnummer oder E-Mail-Adresse als alternative Bestätigungsmethode. Versuche anschließend erneut, dich über Home Assistant anzumelden.",
         "data": {
           "callback_url": "Rückrufadresse"
         }

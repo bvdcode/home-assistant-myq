@@ -28,6 +28,7 @@ from custom_components.myq.const import (
 )
 from custom_components.myq.exceptions import MyQAuthenticationError
 from custom_components.myq.models import GarageDoor, MyQDevices, OAuthTokens
+from custom_components.myq.push_receiver import DoorPushEvent
 from custom_components.myq.runtime import MyQRuntimeData
 
 EMAIL = "driver@example.com"
@@ -393,6 +394,41 @@ async def test_commands_with_polling_disabled_keep_confirmed_state(
     assert client.async_get_devices.await_count == 2
     assert client.async_open_door.await_count == (service == "open_cover")
     assert client.async_close_door.await_count == (service == "close_cover")
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_push_recovers_only_reported_door_position_after_failed_poll(
+    hass: HomeAssistant,
+) -> None:
+    entry = _entry(disable_polling=True)
+    entry.add_to_hass(hass)
+    other_door = replace(DOOR, serial_number="door-2", name="Side garage")
+    client = MagicMock()
+    client.async_read_opener_setting = AsyncMock(return_value=None)
+    client.async_get_devices = AsyncMock(return_value=MyQDevices((DOOR, other_door)))
+    with patch("custom_components.myq.MyQClient", return_value=client):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    registry = er.async_get(hass)
+    cover = registry.async_get_entity_id("cover", DOMAIN, "door-1")
+    sensor = registry.async_get_entity_id("binary_sensor", DOMAIN, "door-1_door_open")
+    fault = registry.async_get_entity_id("binary_sensor", DOMAIN, "door-1_active_fault")
+    other_cover = registry.async_get_entity_id("cover", DOMAIN, "door-2")
+    assert cover and sensor and fault and other_cover
+    coordinator = cast(MyQRuntimeData, entry.runtime_data).coordinator
+    client.async_get_devices.side_effect = ClientConnectionError
+    await coordinator.async_refresh()
+    assert hass.states.is_state(cover, STATE_UNAVAILABLE)
+    assert hass.states.is_state(sensor, STATE_UNAVAILABLE)
+
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", DOOR.account_id, "closed", 100))
+    assert not coordinator.last_update_success
+    assert hass.states.is_state(cover, "closed")
+    assert hass.states.is_state(sensor, "off")
+    assert hass.states.is_state(fault, STATE_UNAVAILABLE)
+    assert hass.states.is_state(other_cover, STATE_UNAVAILABLE)
+    assert client.async_get_devices.await_count == 2
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

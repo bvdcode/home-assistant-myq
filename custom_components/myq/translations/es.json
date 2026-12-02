@@ -57,7 +57,7 @@
       },
       "browser": {
         "title": "Iniciar sesión con un navegador",
-        "description": "[Abre el inicio de sesión de MyQ]({authorization_url}) en un navegador e inicia sesión con {email}. Cuando el navegador intente abrir `com.myqops://android`, copia la dirección de retorno completa y pégala a continuación. Si no aparece ninguna dirección, pulsa F12, abre la consola del navegador, busca el mensaje `Failed to launch 'com.myqops://android?...'` y copia de él la dirección completa. El enlace caduca en 10 minutos.",
+        "description": "[Abre el inicio de sesión de MyQ]({authorization_url}) en un navegador e inicia sesión con {email}. Cuando el navegador intente abrir `com.myqops://android`, copia la dirección de retorno completa y pégala a continuación. Si no aparece ninguna dirección, pulsa F12, abre la consola del navegador, busca el mensaje `Failed to launch 'com.myqops://android?...'` y copia de él la dirección completa. El enlace caduca en 10 minutos.\n\nSi MyQ muestra **Access denied** después de elegir la verificación por SMS o correo electrónico, inicia sesión directamente en tu cuenta de MyQ y configura un número de teléfono o una dirección de correo electrónico como método de verificación de respaldo. Después, vuelve a intentar iniciar sesión desde Home Assistant.",
         "data": {
           "callback_url": "Dirección de retorno"
         }

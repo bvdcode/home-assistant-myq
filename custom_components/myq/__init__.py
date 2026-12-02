@@ -16,6 +16,7 @@ from .exceptions import MyQApiError, MyQAuthenticationError
 from .keypad_preview import KeypadPreview
 from .models import OAuthTokens
 from .oauth import MyQAuth
+from .push_subscription import MyQPushSubscription, async_remove_push_subscription
 from .runtime import (
     MyQConfigData,
     MyQConfigEntry,
@@ -41,6 +42,7 @@ PLATFORMS: tuple[Platform, ...] = (
 async def async_setup_entry(hass: HomeAssistant, entry: MyQConfigEntry) -> bool:
     """Validate the account, register platforms and persist refreshed credentials."""
     data = cast(MyQConfigData, entry.data)
+    session = async_get_clientsession(hass)
 
     coordinator: MyQDataUpdateCoordinator | None = None
 
@@ -57,11 +59,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyQConfigEntry) -> bool:
     try:
         token_data = cast(Mapping[str, object], data[CONF_TOKENS])
         auth = MyQAuth(
-            async_get_clientsession(hass),
+            session,
             tokens_from_data(token_data),
             async_store_tokens,
         )
-        client = MyQClient(async_get_clientsession(hass), auth)
+        client = MyQClient(session, auth)
         coordinator = MyQDataUpdateCoordinator(hass, entry, client)
         await coordinator.async_config_entry_first_refresh()
         await coordinator.keypad_diagnostics.async_load()
@@ -99,6 +101,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyQConfigEntry) -> bool:
     entry.runtime_data = MyQRuntimeData(client=client, coordinator=coordinator, settings=settings)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_create_background_task(hass, settings.async_refresh(), "myq opener settings")
+    if coordinator.data:
+        push = MyQPushSubscription(
+            hass, entry.entry_id, session, client, coordinator.async_apply_door_push
+        )
+        entry.async_create_background_task(hass, push.async_run(), "myq door notifications")
     return True
 
 
@@ -108,7 +115,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: MyQConfigEntry) -> bool
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: MyQConfigEntry) -> None:
-    """Erase this entry's previews, including devices missing at its last setup."""
+    """Remove the push registration and previews owned by this entry."""
+    await async_remove_push_subscription(hass, entry)
     serials = set(entry.data.get("preview_serials", ()))
     registry = dr.async_get(hass)
     for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
