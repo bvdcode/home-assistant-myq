@@ -80,6 +80,10 @@ async def test_external_push_updates_state_without_polling(
     assert coordinator.data["door-1"].door_state == "open"
     coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "closed", 3))
     assert coordinator.data["door-1"].door_state == "closed"
+    coordinator.async_apply_door_push(
+        DoorPushEvent("camera-1", "account-1", "open", 4, ("camera-1", "door-1"))
+    )
+    assert coordinator.data["door-1"].door_state == "open"
     assert coordinator.update_interval == DEFAULT_UPDATE_INTERVAL
     client.async_get_devices.assert_not_awaited()
 

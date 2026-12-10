@@ -1,5 +1,6 @@
 """Receive garage door notifications addressed to this installation."""
 
+import re
 from asyncio import Event
 from base64 import urlsafe_b64encode
 from collections.abc import Callable, Mapping
@@ -14,10 +15,37 @@ from firebase_messaging.fcmregister import FcmRegister
 from firebase_messaging.proto.mcs_pb2 import DataMessageStanza, LoginResponse
 from google.protobuf.message import DecodeError, Message
 
+type DoorState = Literal["open", "closed", "stopped"]
+
 PUSH_SENDER_ID: Final = "251499575148"
 _CHROME_VERSION: Final = "158.0.8127.36"
 _REQUEST_TIMEOUT: Final = ClientTimeout(total=15)
 _APP_ID_ALPHABET: Final = str.maketrans("0123456789abcdef", "abcdefghijklmnop")
+_DOOR_STATES: Final[dict[str, DoorState]] = {
+    "open": "open",
+    "opened": "open",
+    "dooropen": "open",
+    "dooropened": "open",
+    "door_open": "open",
+    "door_opened": "open",
+    "close": "closed",
+    "closed": "closed",
+    "doorclose": "closed",
+    "doorclosed": "closed",
+    "door_close": "closed",
+    "door_closed": "closed",
+    "stop": "stopped",
+    "stopped": "stopped",
+    "doorstop": "stopped",
+    "doorstopped": "stopped",
+    "door_stop": "stopped",
+    "door_stopped": "stopped",
+}
+_TEXT_STATE_PATTERNS: Final[tuple[tuple[re.Pattern[str], DoorState], ...]] = (
+    (re.compile(r"\bopen(?:ed)?\b"), "open"),
+    (re.compile(r"\bclosed\b"), "closed"),
+    (re.compile(r"\bstopped\b"), "stopped"),
+)
 
 
 class ReceiverIdentity(TypedDict):
@@ -35,8 +63,44 @@ class DoorPushEvent:
 
     serial_number: str
     account_id: str | None
-    state: Literal["open", "closed", "stopped"]
+    state: DoorState
     sent_at: float
+    candidate_serials: tuple[str, ...] = ()
+
+
+def _normalize_door_state(value: str | None) -> DoorState | None:
+    if not value:
+        return None
+    return _DOOR_STATES.get(value.strip().lower().replace(" ", "").replace("-", "_"))
+
+
+def _parse_door_push_event(payload: Mapping[str, str], sent_at: float) -> DoorPushEvent | None:
+    candidates = tuple(
+        dict.fromkeys(
+            serial
+            for key in ("serial_number", "associated_serial_number", "MyQDeviceId")
+            if (serial := payload.get(key))
+        )
+    )
+    if not candidates:
+        return None
+    msg_type = payload.get("type")
+    sub_type = payload.get("subType")
+    notif_type = payload.get("notificationType")
+    state: DoorState | None = None
+    if (msg_type, sub_type) == ("device", "deviceaction"):
+        state = _normalize_door_state(notif_type)
+    if state is None and (msg_type == "consolidated_event" or notif_type == "ConsolidatedEvent"):
+        state = _normalize_door_state(payload.get("device_event"))
+        if state is None:
+            text = f"{payload.get('title', '')} {payload.get('alert', '')}".lower()
+            state = next(
+                (matched for pattern, matched in _TEXT_STATE_PATTERNS if pattern.search(text)),
+                None,
+            )
+    if state is None:
+        return None
+    return DoorPushEvent(candidates[0], payload.get("accountId"), state, sent_at, candidates)
 
 
 class PushReceiverError(Exception):
@@ -159,18 +223,5 @@ class MyQPushReceiver(FcmPushClient):
         if sender != PUSH_SENDER_ID or msg.category != self._app_id or msg.sent <= 0:
             return
         payload = {item.key: item.value for item in msg.app_data}
-        if (payload.get("type"), payload.get("subType")) != ("device", "deviceaction"):
-            return
-        if not (serial := payload.get("serial_number")):
-            return
-        state: Literal["open", "closed", "stopped"]
-        match payload.get("notificationType"):
-            case "Open":
-                state = "open"
-            case "Closed":
-                state = "closed"
-            case "Stopped":
-                state = "stopped"
-            case _:
-                return
-        self._on_event(DoorPushEvent(serial, payload.get("accountId"), state, msg.sent / 1000))
+        if event := _parse_door_push_event(payload, msg.sent / 1000):
+            self._on_event(event)
