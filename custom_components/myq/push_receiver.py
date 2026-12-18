@@ -48,6 +48,14 @@ _DOOR_POSITION_MESSAGES: Final[dict[str, DoorState]] = {
     "garage door closed": "closed",
     "garage door stopped": "stopped",
 }
+_DOOR_NAMED_ACTIONS: Final[dict[str, DoorState]] = {
+    "just opened": "open",
+    "just closed": "closed",
+    "just stopped": "stopped",
+    "opened": "open",
+    "closed": "closed",
+    "stopped": "stopped",
+}
 
 
 class ReceiverIdentity(TypedDict):
@@ -94,11 +102,19 @@ def _consolidated_door_state(payload: Mapping[str, str]) -> DoorState | None:
     if device_event := payload.get("device_event", "").strip():
         return _normalize_door_state(device_event)
 
+    raw_title = " ".join(payload.get("title", "").split()).lower()
+    title = raw_title.rstrip(".!")
+    alert = " ".join(payload.get("alert", "").split()).lower().rstrip(".!")
     positions: set[DoorState] = set()
-    for field in ("title", "alert"):
-        text = payload.get(field, "").strip().lower().rstrip(".!")
+    for text in (title, alert):
         if state := _DOOR_POSITION_MESSAGES.get(text):
             positions.add(state)
+    if (
+        raw_title
+        and alert.startswith(prefix := f"{raw_title} ")
+        and (state := _DOOR_NAMED_ACTIONS.get(alert.removeprefix(prefix)))
+    ):
+        positions.add(state)
     return positions.pop() if len(positions) == 1 else None
 
 

@@ -202,6 +202,16 @@ def test_push_receiver_parses_consolidated_and_hybrid_door_events() -> None:
         (None, "Garage Door Close!", "Open the app", None),
         (None, "Garage Door Closed?", "", None),
         (None, "Garage Door Opened", "Garage Door Closed", None),
+        ("", "Main Garage", "Main Garage just opened", "open"),
+        ("", "Main Garage", "Main Garage just closed.", "closed"),
+        ("", "Main Garage", "Main Garage just stopped!", "stopped"),
+        ("", "Main Garage", "Main Garage opened", "open"),
+        ("", "Main  Garage", "Main Garage  just opened", "open"),
+        ("", "Main Garage", "Main Garage close!", None),
+        ("", "Main Garage", "Main Garage closed?", None),
+        ("", "Main Garage", "Open the app to view Main Garage", None),
+        ("", "Motion detected", "Someone just opened the door", None),
+        ("", "", "Motion detected. Someone just opened.", None),
     ],
 )
 def test_consolidated_push_requires_an_unambiguous_position(
