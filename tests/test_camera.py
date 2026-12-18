@@ -1,7 +1,7 @@
 import asyncio
 from dataclasses import replace
 from typing import cast
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from aiohttp import ClientConnectionError
@@ -21,6 +21,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+from homeassistant.util.ssl import client_context
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.myq._vendor.myqcloud import (
@@ -31,6 +32,8 @@ from custom_components.myq._vendor.myqcloud import (
     MyQCamera,
     MyQDevices,
 )
+from custom_components.myq._vendor.myqcloud.const import TEND_PARTNER_ID
+from custom_components.myq._vendor.tendcam import TendConfig, TendSourceError
 from custom_components.myq.camera import SNAPSHOT_FRAME_INTERVAL, MyQCameraEntity
 from custom_components.myq.const import (
     CONF_EMAIL,
@@ -73,17 +76,26 @@ async def test_live_stream_is_available_only_for_tc_camera() -> None:
         )
         assert await tc_entity.stream_source() == "http://127.0.0.1:1234/test.h264"
         stream_class.assert_called_once_with(
-            tc_entity._async_stream_target,
-            coordinator.client.async_access_token,
+            ANY,
+            ANY,
+            config=TendConfig(TEND_PARTNER_ID, client_context()),
             idle_seconds=None,
             on_snapshot=None,
             lan_only=False,
-            fallback_target_supplier=tc_entity._async_camera_target,
+            fallback_target_supplier=ANY,
             on_diagnostic=None,
             prepare_on_disconnect=False,
         )
-        assert (await tc_entity._async_stream_target()).opener_serial == "door-1"
+        target, token = stream_class.call_args.args
+        fallback = stream_class.call_args.kwargs["fallback_target_supplier"]
+        assert (await target()).opener_serial == "door-1"
         coordinator.client.async_get_camera_alias.assert_not_called()
+        coordinator.client.async_access_token.assert_not_called()
+        coordinator.client.async_get_camera_alias.return_value = "alias:mac1"
+        assert (await fallback()).destination == "alias:mac1"
+        coordinator.client.async_get_camera_alias.assert_awaited_once_with(DOOR.camera)
+        coordinator.client.async_access_token.return_value = "token"
+        assert await token() == "token"
 
     other = replace(DOOR, camera=MyQCamera("GW-0005-10000001", True))
     other_entity, _ = _entity(other)
@@ -382,6 +394,8 @@ def _entity(door: GarageDoor) -> tuple[MyQCameraEntity, MagicMock]:
     coordinator.config_entry = None
     coordinator.data = {door.serial_number: door}
     coordinator.client.async_get_camera_image = AsyncMock(return_value=IMAGE)
+    coordinator.client.async_access_token = AsyncMock()
+    coordinator.client.async_get_camera_alias = AsyncMock()
     assert door.camera is not None
     return MyQCameraEntity(coordinator, door.camera, door=door), coordinator
 
@@ -392,16 +406,22 @@ async def test_camera_passes_lan_only_option_to_shared_stream() -> None:
     with patch("custom_components.myq.camera.TendLiveStream") as factory:
         factory.return_value.source_url = AsyncMock(return_value="http://127.0.0.1/video")
         await entity.stream_source()
-        factory.assert_called_once_with(
-            entity._async_stream_target,
-            coordinator.client.async_access_token,
-            idle_seconds=None,
-            on_snapshot=None,
-            lan_only=True,
-            fallback_target_supplier=entity._async_camera_target,
-            on_diagnostic=None,
-            prepare_on_disconnect=False,
-        )
+        assert factory.call_args.kwargs["lan_only"] is True
+
+
+async def test_stream_credentials_and_alias_errors_expose_only_the_category() -> None:
+    entity, coordinator = _entity(DOOR)
+    coordinator.client.async_access_token.side_effect = MyQAuthenticationError("private")
+    coordinator.client.async_get_camera_alias.side_effect = MyQApiError("private")
+    with patch("custom_components.myq.camera.TendLiveStream") as factory:
+        factory.return_value.source_url = AsyncMock(return_value="http://127.0.0.1/video")
+        await entity.stream_source()
+        token = factory.call_args.args[1]
+        fallback = factory.call_args.kwargs["fallback_target_supplier"]
+        with pytest.raises(TendSourceError, match=r"^MyQAuthenticationError$"):
+            await token()
+        with pytest.raises(TendSourceError, match=r"^MyQApiError$"):
+            await fallback()
 
 
 async def test_camera_alias_lookup_has_a_short_deadline() -> None:

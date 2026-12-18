@@ -1,6 +1,7 @@
 # Third-party notices
 
-The TC camera signaling and media protocol code in `tend_protocol.py`, `tend_signaling.py`, and `tend_media.py` is adapted from
+The TC camera signaling and media protocol code in
+[tendcam](https://github.com/bvdcode/tendcam) is adapted from
 [homebridge-myq-camera](https://github.com/KyleBoyer/homebridge-myq-camera).
 
 Camera discovery and protocol tests also incorporate contributions by Katherine Dubé

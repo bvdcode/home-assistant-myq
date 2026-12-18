@@ -21,6 +21,8 @@ from custom_components.myq._vendor.myqcloud import (
     MyQCamera,
     MyQDevices,
 )
+from custom_components.myq._vendor.tendcam import TendCameraTarget, TendConfig, TendSession
+from custom_components.myq._vendor.tendcam.protocol import CameraTargetSupplier
 from custom_components.myq.camera import MyQCameraEntity
 from custom_components.myq.const import (
     CONF_EMAIL,
@@ -30,7 +32,6 @@ from custom_components.myq.const import (
 )
 from custom_components.myq.keypad_preview import KeypadPreview
 from custom_components.myq.runtime import MyQRuntimeData
-from custom_components.myq.tend_protocol import CameraTargetSupplier, TendCameraTarget
 
 FIRST = MyQCamera("TC-0007-20000001", True, "vkp-camera", "Front entrance")
 SECOND = MyQCamera("TC-0007-20000002", True, "vkp-camera", "Side entrance")
@@ -217,9 +218,11 @@ async def test_two_live_streams_keep_distinct_camera_targets(
         token: str,
         on_frame: Callable[[bytes], None],
         *,
+        config: TendConfig,
         lan_only: bool,
         fallback_target_supplier: CameraTargetSupplier | None,
     ) -> MagicMock:
+        assert isinstance(config, TendConfig)
         assert fallback_target_supplier is None
         assert not lan_only
         assert token == "token"
@@ -232,7 +235,7 @@ async def test_two_live_streams_keep_distinct_camera_targets(
     entities = [MyQCameraEntity(coordinator, camera) for camera in (FIRST, SECOND)]
     with (
         patch.object(KeypadPreview, "_decode", return_value=IMAGE),
-        patch("custom_components.myq.tend_stream.TendSession.open", side_effect=open_session),
+        patch.object(TendSession, "open", side_effect=open_session),
     ):
         try:
             urls = [await entity.stream_source() for entity in entities]

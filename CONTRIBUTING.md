@@ -7,6 +7,8 @@ Contributions are welcome through GitHub issues and pull requests.
 This repository contains the Home Assistant entities, setup flow and update scheduling.
 The [myqcloud](https://github.com/bvdcode/myqcloud) Python package handles myQ
 authentication, device discovery, commands and push messages.
+The [tendcam](https://github.com/bvdcode/tendcam) package handles TC camera
+signaling, video transport and the shared HTTP H.264 stream.
 
 Out of scope:
 

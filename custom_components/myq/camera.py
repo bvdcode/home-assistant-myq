@@ -2,6 +2,7 @@
 
 import asyncio
 import time
+from collections.abc import Awaitable, Callable
 
 from aiohttp import ClientError
 from homeassistant.components.camera import Camera, CameraEntityFeature
@@ -11,19 +12,33 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util.ssl import client_context
 
-from ._vendor.myqcloud import GarageDoor, MyQApiError, MyQCamera, MyQError
+from ._vendor.myqcloud import GarageDoor, MyQApiError, MyQCamera, MyQError, MyQRateLimitError
+from ._vendor.myqcloud.const import TEND_PARTNER_ID
+from ._vendor.tendcam import TendCameraTarget, TendConfig, TendLiveStream, TendSourceError
 from .const import CONF_CAMERA_LAN_ONLY, DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import myq_device_info
 from .keypad_preview import KeypadPreview
 from .runtime import MyQConfigEntry
-from .tend_protocol import TendCameraTarget
-from .tend_stream import TendLiveStream
 
 SNAPSHOT_FRAME_INTERVAL = 30.0
 _KEYPAD_IDLE_SECONDS = 20
 _CAMERA_ALIAS_TIMEOUT = 5
+
+
+def _stream_supplier[T](supply: Callable[[], Awaitable[T]]) -> Callable[[], Awaitable[T]]:
+    """Pass cloud retry delays to the stream without exposing response bodies."""
+
+    async def fetch() -> T:
+        try:
+            return await supply()
+        except MyQError as error:
+            delay = error.retry_after if isinstance(error, MyQRateLimitError) else None
+            raise TendSourceError(error, retry_after=delay) from None
+
+    return fetch
 
 
 async def async_setup_entry(
@@ -192,12 +207,15 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
             return None
         if self._live_stream is None:
             self._live_stream = TendLiveStream(
-                self._async_stream_target,
-                self.coordinator.client.async_access_token,
+                _stream_supplier(self._async_stream_target),
+                _stream_supplier(self.coordinator.client.async_access_token),
+                config=TendConfig(partner_id=TEND_PARTNER_ID, ssl_context=client_context()),
                 idle_seconds=_KEYPAD_IDLE_SECONDS if self._preview is not None else None,
                 on_snapshot=self._received_snapshot if self._preview is not None else None,
                 fallback_target_supplier=(
-                    self._async_camera_target if self._opener_serial is not None else None
+                    _stream_supplier(self._async_camera_target)
+                    if self._opener_serial is not None
+                    else None
                 ),
                 lan_only=bool(
                     self.coordinator.config_entry.options.get(CONF_CAMERA_LAN_ONLY, False)

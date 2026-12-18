@@ -10,12 +10,10 @@ from homeassistant.core import HomeAssistant
 from custom_components.myq._vendor.myqcloud import MyQCamera
 from custom_components.myq.camera import MyQCameraEntity
 from custom_components.myq.keypad_preview import KeypadPreview
-from custom_components.myq.tend_stream import TendLiveStream
 
 SPS = b"\0\0\0\1\x67synthetic-sps"
 PPS = b"\0\0\0\1\x68synthetic-pps"
 IDR = b"\0\0\0\1\x65synthetic-idr"
-PFRAME = b"\0\0\0\1\x61synthetic-pframe"
 JPEG = b"\xff\xd8synthetic-jpeg"
 KEYPAD = MyQCamera("TC-0007-20000001", True, "vkp-camera")
 
@@ -33,26 +31,6 @@ async def test_keypad_preview_requests_do_not_authorize_poll_or_start_live(
     assert camera._live_stream is None
     coordinator.client.async_get_camera_image.assert_not_awaited()
     coordinator.client.async_access_token.assert_not_awaited()
-
-
-async def test_keyframe_cache_has_parameter_sets_and_does_not_subscribe() -> None:
-    callback = MagicMock()
-    token = AsyncMock()
-    stream = TendLiveStream(AsyncMock(), token, idle_seconds=20, on_snapshot=callback)
-    assert not bool(stream.snapshot_frame)
-    stream._on_frame(IDR)
-    stream._on_frame(SPS)
-    stream._on_frame(PPS)
-    stream._on_frame(PFRAME)
-    assert not bool(stream.snapshot_frame)
-    stream._on_frame(IDR)
-    assert stream.snapshot_frame == SPS + PPS + IDR
-    callback.assert_called_once_with(SPS + PPS + IDR)
-    stream._on_frame(PFRAME)
-    stream._on_frame(b"")
-    assert stream.snapshot_frame == SPS + PPS + IDR
-    token.assert_not_awaited()
-    await stream.close()
 
 
 async def test_preview_survives_reload_and_shares_local_conversion(hass: HomeAssistant) -> None:
