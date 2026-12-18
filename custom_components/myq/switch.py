@@ -2,7 +2,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .opener_settings import OpenerSetting
+from ._vendor.myqcloud import OpenerSetting
 from .runtime import MyQConfigEntry
 from .setting_entity import MyQSettingEntity, add_setting_entities
 

@@ -11,7 +11,7 @@ from time import monotonic
 
 from aiohttp import ClientError, web
 
-from .exceptions import MyQError, MyQRateLimitError
+from ._vendor.myqcloud import MyQError, MyQRateLimitError
 from .tend_protocol import CameraTargetSupplier, TendCameraTarget, TendStreamError
 from .tend_session import TendSession
 

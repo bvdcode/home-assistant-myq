@@ -16,7 +16,19 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
-from custom_components.myq.client import MyQClient
+from custom_components.myq._vendor.myqcloud import (
+    MFA_METHOD_EMAIL,
+    MyQCamera,
+    MyQClient,
+    MyQDevices,
+    MyQLight,
+)
+from custom_components.myq._vendor.myqcloud.exceptions import (
+    MyQApiError,
+    MyQAuthenticationError,
+    MyQRateLimitError,
+    MyQUnsupportedDeviceError,
+)
 from custom_components.myq.const import (
     COMMAND_UPDATE_INITIAL_INTERVAL,
     CONF_EMAIL,
@@ -25,16 +37,8 @@ from custom_components.myq.const import (
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
     MANUFACTURER,
-    MFA_METHOD_EMAIL,
-)
-from custom_components.myq.exceptions import (
-    MyQApiError,
-    MyQAuthenticationError,
-    MyQRateLimitError,
-    MyQUnsupportedDeviceError,
 )
 from custom_components.myq.light import MyQLightEntity
-from custom_components.myq.models import MyQCamera, MyQDevices, MyQLight
 from custom_components.myq.runtime import MyQConfigEntry
 
 from .test_init import DOOR, _entry

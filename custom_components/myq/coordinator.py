@@ -12,7 +12,17 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util.signal_type import SignalType
 
-from .client import MyQClient
+from ._vendor.myqcloud import (
+    GarageDoor,
+    KeypadDevice,
+    MyQApiError,
+    MyQAuthenticationError,
+    MyQCamera,
+    MyQClient,
+    MyQLight,
+    MyQRateLimitError,
+)
+from ._vendor.myqcloud.push_receiver import CallPushEvent, DoorPushEvent, PushEvent
 from .const import (
     COMMAND_UPDATE_INITIAL_INTERVAL,
     COMMAND_UPDATE_INTERVAL,
@@ -22,10 +32,7 @@ from .const import (
     DOMAIN,
     MAX_UPDATE_RETRY_INTERVAL,
 )
-from .exceptions import MyQApiError, MyQAuthenticationError, MyQRateLimitError
 from .keypad_diagnostics import KeypadDiagnostics
-from .models import GarageDoor, KeypadDevice, MyQCamera, MyQLight
-from .push_receiver import CallPushEvent, DoorPushEvent, PushEvent
 from .runtime import MyQConfigEntry, MyQCoordinatorData
 
 _LOGGER = logging.getLogger(__name__)

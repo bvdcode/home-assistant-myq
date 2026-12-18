@@ -8,9 +8,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.myq._vendor.myqcloud import MyQCamera, MyQDevices
+from custom_components.myq._vendor.myqcloud.keypad_power import POWER_MAX_AGE, KeypadPower
 from custom_components.myq.const import CONF_EMAIL, CONF_MFA_METHOD, CONF_TOKENS, DOMAIN
-from custom_components.myq.keypad_state import POWER_MAX_AGE, KeypadPower
-from custom_components.myq.models import MyQCamera, MyQDevices
 
 
 async def test_localized_keypad_entities_keep_user_names_and_ids(hass: HomeAssistant) -> None:

@@ -23,16 +23,21 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.myq._vendor.myqcloud import (
+    MFA_METHOD_EMAIL,
+    GarageDoor,
+    MyQApiError,
+    MyQAuthenticationError,
+    MyQCamera,
+    MyQDevices,
+)
 from custom_components.myq.camera import SNAPSHOT_FRAME_INTERVAL, MyQCameraEntity
 from custom_components.myq.const import (
     CONF_EMAIL,
     CONF_MFA_METHOD,
     CONF_TOKENS,
     DOMAIN,
-    MFA_METHOD_EMAIL,
 )
-from custom_components.myq.exceptions import MyQApiError, MyQAuthenticationError
-from custom_components.myq.models import GarageDoor, MyQCamera, MyQDevices
 from custom_components.myq.runtime import MyQRuntimeData
 
 EMAIL = "driver@example.com"

@@ -15,16 +15,20 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.myq._vendor.myqcloud import (
+    MFA_METHOD_EMAIL,
+    GarageDoor,
+    MyQCamera,
+    MyQDevices,
+)
 from custom_components.myq.camera import MyQCameraEntity
 from custom_components.myq.const import (
     CONF_EMAIL,
     CONF_MFA_METHOD,
     CONF_TOKENS,
     DOMAIN,
-    MFA_METHOD_EMAIL,
 )
 from custom_components.myq.keypad_preview import KeypadPreview
-from custom_components.myq.models import GarageDoor, MyQCamera, MyQDevices
 from custom_components.myq.runtime import MyQRuntimeData
 from custom_components.myq.tend_protocol import CameraTargetSupplier, TendCameraTarget
 

@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from aiohttp import ClientConnectionError, ClientSession
 
-from custom_components.myq.const import MFA_METHOD_EMAIL
-from custom_components.myq.exceptions import (
+from custom_components.myq._vendor.myqcloud import MFA_METHOD_EMAIL
+from custom_components.myq._vendor.myqcloud.exceptions import (
     MyQApiError,
     MyQAuthenticationError,
     MyQBrowserSessionExpiredError,

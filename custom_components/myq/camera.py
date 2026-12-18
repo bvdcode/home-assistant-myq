@@ -12,12 +12,11 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from ._vendor.myqcloud import GarageDoor, MyQApiError, MyQCamera, MyQError
 from .const import CONF_CAMERA_LAN_ONLY, DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import myq_device_info
-from .exceptions import MyQApiError, MyQError
 from .keypad_preview import KeypadPreview
-from .models import GarageDoor, MyQCamera
 from .runtime import MyQConfigEntry
 from .tend_protocol import TendCameraTarget
 from .tend_stream import TendLiveStream

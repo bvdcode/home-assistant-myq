@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.core import HomeAssistant
 
+from custom_components.myq._vendor.myqcloud import MyQCamera
 from custom_components.myq.camera import MyQCameraEntity
 from custom_components.myq.keypad_preview import KeypadPreview
-from custom_components.myq.models import MyQCamera
 from custom_components.myq.tend_stream import TendLiveStream
 
 SPS = b"\0\0\0\1\x67synthetic-sps"

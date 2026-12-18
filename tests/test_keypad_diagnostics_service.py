@@ -9,10 +9,8 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from custom_components.myq.exceptions import MyQApiError
+from custom_components.myq._vendor.myqcloud import KeypadPower, MyQApiError, MyQCamera
 from custom_components.myq.keypad_diagnostics import KeypadDiagnostics
-from custom_components.myq.keypad_state import KeypadPower
-from custom_components.myq.models import MyQCamera
 
 KEYPAD = MyQCamera("TC-0007-20000001", True, "vkp-camera")
 

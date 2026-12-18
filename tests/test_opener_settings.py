@@ -13,18 +13,15 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.setup import async_setup_component
 
-from custom_components.myq.client import MyQClient
-from custom_components.myq.const import DOMAIN
-from custom_components.myq.coordinator import MyQDataUpdateCoordinator
-from custom_components.myq.exceptions import (
+from custom_components.myq._vendor.myqcloud import MyQAuth, MyQClient, MyQDevices, OpenerSetting
+from custom_components.myq._vendor.myqcloud.exceptions import (
     MyQApiError,
     MyQAuthenticationError,
     MyQRateLimitError,
     MyQUnsupportedDeviceError,
 )
-from custom_components.myq.models import MyQDevices
-from custom_components.myq.oauth import MyQAuth
-from custom_components.myq.opener_settings import OpenerSetting
+from custom_components.myq.const import DOMAIN
+from custom_components.myq.coordinator import MyQDataUpdateCoordinator
 from custom_components.myq.runtime import MyQRuntimeData
 from custom_components.myq.settings_coordinator import OpenerSettingsCoordinator
 

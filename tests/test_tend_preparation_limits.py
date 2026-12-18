@@ -7,10 +7,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from aiohttp import ClientSession
 
-from custom_components.myq.client import MyQClient
-from custom_components.myq.exceptions import MyQApiError, MyQRateLimitError, MyQWakeTimeoutError
-from custom_components.myq.models import MyQCamera
-from custom_components.myq.oauth import MyQAuth
+from custom_components.myq._vendor.myqcloud import MyQAuth, MyQCamera, MyQClient
+from custom_components.myq._vendor.myqcloud.exceptions import (
+    MyQApiError,
+    MyQRateLimitError,
+    MyQWakeTimeoutError,
+)
 from custom_components.myq.tend_protocol import TendCameraTarget, TendStreamError
 from custom_components.myq.tend_stream import TendLiveStream
 

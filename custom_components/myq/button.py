@@ -6,8 +6,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from ._vendor.myqcloud import MyQError
 from .const import DOMAIN
-from .exceptions import MyQError
 from .keypad_entity import MyQKeypadEntity
 from .runtime import MyQConfigEntry
 
