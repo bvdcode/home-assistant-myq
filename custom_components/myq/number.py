@@ -3,8 +3,8 @@ from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .models import GarageDoor
-from .opener_settings import LIGHT_DURATIONS, MAX_CLOSE_MINUTES, OpenerSetting
+from ._vendor.myqcloud import GarageDoor
+from ._vendor.myqcloud.opener_settings import LIGHT_DURATIONS, MAX_CLOSE_MINUTES, OpenerSetting
 from .runtime import MyQConfigEntry
 from .setting_entity import MyQSettingEntity, add_setting_entities
 from .settings_coordinator import OpenerSettingsCoordinator

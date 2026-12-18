@@ -10,10 +10,10 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from ._vendor.myqcloud import GarageDoor, MyQCamera
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import MyQEntity
 from .keypad_entity import MyQKeypadEntity
-from .models import GarageDoor, MyQCamera
 from .runtime import MyQConfigEntry
 
 type IsOnFn = Callable[[GarageDoor], bool | None]

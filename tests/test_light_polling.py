@@ -12,7 +12,7 @@ from aiohttp import ClientConnectionError
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.myq.client import MyQClient
+from custom_components.myq._vendor.myqcloud import GarageDoor, MyQClient, MyQDevices, MyQLight
 from custom_components.myq.const import (
     COMMAND_UPDATE_INITIAL_INTERVAL,
     COMMAND_UPDATE_TIMEOUT,
@@ -20,7 +20,6 @@ from custom_components.myq.const import (
     DOMAIN,
 )
 from custom_components.myq.coordinator import MyQDataUpdateCoordinator
-from custom_components.myq.models import GarageDoor, MyQDevices, MyQLight
 
 LIGHT = MyQLight("account-1", "lamp-1", "Porch", None, "off", True)
 DOOR = GarageDoor("account-1", "door-1", "Garage", None, "closed", True)

@@ -11,11 +11,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from ._vendor.myqcloud import GarageDoor, MyQApiError, MyQError
 from .const import DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import MyQEntity
-from .exceptions import MyQApiError, MyQError
-from .models import GarageDoor
 from .runtime import MyQConfigEntry
 
 PARALLEL_UPDATES = 1

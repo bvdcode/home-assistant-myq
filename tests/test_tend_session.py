@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from custom_components.myq.exceptions import MyQApiError
+from custom_components.myq._vendor.myqcloud import MyQApiError
 from custom_components.myq.tend_protocol import TendCameraTarget, TendStreamError, VideoOffer
 from custom_components.myq.tend_session import TendSession
 

@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from custom_components.myq.models import MyQDevices
+from custom_components.myq._vendor.myqcloud import MyQDevices
 
 
 @pytest.fixture(autouse=True)

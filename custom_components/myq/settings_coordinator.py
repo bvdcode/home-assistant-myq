@@ -11,17 +11,16 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN
-from .coordinator import MyQDataUpdateCoordinator
-from .exceptions import (
+from ._vendor.myqcloud import GarageDoor, OpenerSetting
+from ._vendor.myqcloud.exceptions import (
     MyQApiError,
     MyQAuthenticationError,
     MyQError,
     MyQRateLimitError,
     MyQUnsupportedDeviceError,
 )
-from .models import GarageDoor
-from .opener_settings import OpenerSetting
+from .const import DOMAIN
+from .coordinator import MyQDataUpdateCoordinator
 from .runtime import MyQConfigEntry
 
 _LOGGER = logging.getLogger(__name__)

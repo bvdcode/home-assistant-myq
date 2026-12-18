@@ -12,12 +12,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.myq._vendor.myqcloud import MyQCamera, MyQDevices
+from custom_components.myq._vendor.myqcloud.push_receiver import MyQPushReceiver
 from custom_components.myq.const import DOMAIN
-from custom_components.myq.models import MyQCamera, MyQDevices
-from custom_components.myq.push_receiver import MyQPushReceiver
 
+from .push import IDENTITY, make_message
 from .test_init import DOOR, _entry
-from .test_push_receiver import IDENTITY, _make_message
 
 KEYPAD = MyQCamera(
     "TC-0007-20000001", True, "vkp-camera", "Entrance", account_ids=frozenset({DOOR.account_id})
@@ -79,11 +79,11 @@ async def test_doorbell_rings_only_for_its_keypad(
         ({**CALL, "serial_number": DOOR.serial_number}, sent),
         ({"type": "camera_motion_detected", "serial_number": KEYPAD.serial_number}, sent),
     ]:
-        receiver._handle_data_message(_make_message(fields, when))
+        receiver._handle_data_message(make_message(fields, when))
     await hass.async_block_till_done()
     assert hass.states.is_state(event_id, STATE_UNKNOWN)
 
-    receiver._handle_data_message(_make_message(CALL, sent))
+    receiver._handle_data_message(make_message(CALL, sent))
     await hass.async_block_till_done()
     first = hass.states.get(event_id)
     assert first and first.state != STATE_UNKNOWN
@@ -93,13 +93,13 @@ async def test_doorbell_rings_only_for_its_keypad(
     assert hass.states.is_state(other_id, STATE_UNKNOWN)
 
     freezer.tick(timedelta(seconds=1))
-    receiver._handle_data_message(_make_message(CALL, sent))
+    receiver._handle_data_message(make_message(CALL, sent))
     receiver._handle_data_message(
-        _make_message({**CALL, "notificationType": "VoIPCallReceived"}, sent + 500)
+        make_message({**CALL, "notificationType": "VoIPCallReceived"}, sent + 500)
     )
     await hass.async_block_till_done()
     assert hass.states.is_state(event_id, first.state)
-    receiver._handle_data_message(_make_message({**CALL, "callEventId": "call-2"}, sent + 1000))
+    receiver._handle_data_message(make_message({**CALL, "callEventId": "call-2"}, sent + 1000))
     await hass.async_block_till_done()
     assert not hass.states.is_state(event_id, first.state)
     assert hass.states.is_state(other_id, STATE_UNKNOWN)
@@ -154,12 +154,12 @@ async def test_shared_keypad_call_delivery(
     )
     assert entity_id
     sent = int(time() * 1000)
-    receiver._handle_data_message(_make_message({**CALL, "eventId": "notification-1"}, sent))
+    receiver._handle_data_message(make_message({**CALL, "eventId": "notification-1"}, sent))
     await hass.async_block_till_done()
     first = hass.states.get(entity_id)
     assert first and first.attributes["event_type"] == "ring"
     freezer.tick(timedelta(seconds=1))
-    receiver._handle_data_message(_make_message({**CALL_SOURCE, **second}, sent + offset_ms))
+    receiver._handle_data_message(make_message({**CALL_SOURCE, **second}, sent + offset_ms))
     await hass.async_block_till_done()
     current = hass.states.get(entity_id)
     assert current and current.attributes["event_type"] == "ring"

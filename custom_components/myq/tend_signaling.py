@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from homeassistant.util.ssl import client_context
 
-from .const import TEND_PARTNER_ID
+from ._vendor.myqcloud.const import TEND_PARTNER_ID
 from .tend_protocol import (
     _CXS_HEADER,
     _MAX_CXS_PACKET,

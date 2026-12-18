@@ -8,8 +8,8 @@ from dataclasses import dataclass
 
 from aiohttp import ClientError, ClientSession
 
-from .auth import MyQLoginSession
-from .exceptions import (
+from ._vendor.myqcloud import MyQLoginSession, OAuthTokens
+from ._vendor.myqcloud.exceptions import (
     MyQAuthenticationError,
     MyQAuthorizationDeniedError,
     MyQBrowserSessionExpiredError,
@@ -20,7 +20,6 @@ from .exceptions import (
     MyQInvalidMfaError,
     MyQUnsupportedAuthPageError,
 )
-from .models import OAuthTokens
 
 _LOGGER = logging.getLogger(__name__)
 

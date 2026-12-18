@@ -6,9 +6,9 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
 from homeassistant.helpers.typing import StateType
 
+from ._vendor.myqcloud import MyQCamera
 from .coordinator import MyQDataUpdateCoordinator
 from .keypad_entity import MyQKeypadEntity
-from .models import MyQCamera
 
 KEYPAD_SENSORS = (
     "battery",

@@ -9,16 +9,17 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.translation import async_get_translations
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.myq.auth import MyQLoginSession
-from custom_components.myq.const import (
-    CONF_EMAIL,
-    CONF_MFA_METHOD,
-    CONF_TOKENS,
-    DOMAIN,
+from custom_components.myq._vendor.myqcloud import (
     MFA_METHOD_EMAIL,
     MFA_METHOD_SMS,
+    GarageDoor,
+    MyQCamera,
+    MyQDevices,
+    MyQLight,
+    MyQLoginSession,
+    OAuthTokens,
 )
-from custom_components.myq.exceptions import (
+from custom_components.myq._vendor.myqcloud.exceptions import (
     MyQAuthorizationDeniedError,
     MyQCloudflareChallengeError,
     MyQInvalidCallbackError,
@@ -26,7 +27,7 @@ from custom_components.myq.exceptions import (
     MyQInvalidMfaError,
     MyQUnsupportedAuthPageError,
 )
-from custom_components.myq.models import GarageDoor, MyQCamera, MyQDevices, MyQLight, OAuthTokens
+from custom_components.myq.const import CONF_EMAIL, CONF_MFA_METHOD, CONF_TOKENS, DOMAIN
 
 from .http import FakeResponse, FakeSession
 

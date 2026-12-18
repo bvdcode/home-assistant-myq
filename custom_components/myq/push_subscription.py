@@ -13,12 +13,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
-from .client import MyQClient
-from .const import CONF_TOKENS, DOMAIN
-from .exceptions import MyQError, MyQRateLimitError
-from .models import OAuthTokens
-from .oauth import MyQAuth
-from .push_receiver import (
+from ._vendor.myqcloud import MyQAuth, MyQClient, MyQError, MyQRateLimitError, OAuthTokens
+from ._vendor.myqcloud.push_receiver import (
     MyQPushReceiver,
     PushEvent,
     PushReceiverError,
@@ -27,6 +23,7 @@ from .push_receiver import (
     async_get_push_token,
     async_revoke_push_token,
 )
+from .const import CONF_TOKENS, DOMAIN
 from .runtime import MyQConfigEntry, tokens_from_data
 
 _LOGGER = logging.getLogger(__name__)
@@ -111,7 +108,7 @@ class MyQPushSubscription:
             if not registration["registered_at"]:
                 async with asyncio.timeout(_CONNECTION_TIMEOUT):
                     await self._client.async_register_push(
-                        registration["receiver_id"], registration["token"]
+                        registration["receiver_id"], registration["token"], model="Home Assistant"
                     )
                 registration["registered_at"] = time()
                 await self._store.async_save(registration)

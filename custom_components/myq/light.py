@@ -12,13 +12,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from ._vendor.myqcloud import GarageDoor, MyQCamera, MyQLight, WorkLightCommand
+from ._vendor.myqcloud.exceptions import MyQApiError, MyQError, MyQUnsupportedDeviceError
 from .const import DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import myq_device_info
-from .exceptions import MyQApiError, MyQError, MyQUnsupportedDeviceError
-from .models import GarageDoor, MyQCamera, MyQLight
 from .runtime import MyQConfigEntry
-from .worklight import WorkLightCommand
 
 PARALLEL_UPDATES = 1
 SCAN_INTERVAL = timedelta(minutes=15)

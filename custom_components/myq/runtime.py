@@ -6,12 +6,20 @@ from typing import TYPE_CHECKING, TypedDict
 
 from homeassistant.config_entries import ConfigEntry
 
-from .models import GarageDoor, OAuthTokens, StoredTokens
+from ._vendor.myqcloud import GarageDoor, OAuthTokens
 
 if TYPE_CHECKING:
-    from .client import MyQClient
+    from ._vendor.myqcloud import MyQClient
     from .coordinator import MyQDataUpdateCoordinator
     from .settings_coordinator import OpenerSettingsCoordinator
+
+
+class StoredTokens(TypedDict):
+    """Serializable OAuth credentials for one account."""
+
+    access_token: str
+    refresh_token: str
+    expires_at: float
 
 
 class MyQConfigData(TypedDict):

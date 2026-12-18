@@ -1,12 +1,12 @@
 import asyncio
 from contextlib import suppress
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
 
 from custom_components.myq.push_subscription import MyQPushSubscription, _Registration
 
-from .test_push_receiver import IDENTITY
+from .push import IDENTITY
 
 
 async def test_subscription_reuses_registration_on_reload(hass: HomeAssistant) -> None:
@@ -75,6 +75,8 @@ async def test_subscription_reuses_registration_on_reload(hass: HomeAssistant) -
                 await listener_started.wait()
             create.assert_awaited_once_with(session)
             token.assert_awaited_once_with(session, IDENTITY)
-            client.async_register_push.assert_awaited_once()
+            client.async_register_push.assert_awaited_once_with(
+                ANY, "test-token", model="Home Assistant"
+            )
         finally:
             await stop_task(task)

@@ -9,10 +9,10 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 
+from ._vendor.myqcloud import MyQApiError, MyQCamera
+from ._vendor.myqcloud.keypad_power import POWER_MAX_AGE, KeypadPower
 from .const import DOMAIN
-from .exceptions import MyQApiError
-from .keypad_state import POWER_MAX_AGE, KeypadPower, KeypadState
-from .models import MyQCamera
+from .keypad_state import KeypadState
 
 _POWER_REFRESH_INTERVAL = 60
 

@@ -15,10 +15,10 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from ._vendor.myqcloud import GarageDoor, MyQCamera
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import MyQEntity, myq_device_info
 from .keypad_sensor import KEYPAD_SENSORS, MyQKeypadSensor
-from .models import GarageDoor, MyQCamera
 from .runtime import MyQConfigEntry
 
 type ValueFn = Callable[[GarageDoor], StateType]

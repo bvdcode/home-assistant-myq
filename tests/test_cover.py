@@ -9,10 +9,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
+from custom_components.myq._vendor.myqcloud import GarageDoor, MyQApiError, MyQAuthenticationError
 from custom_components.myq.const import DOMAIN
 from custom_components.myq.cover import MyQGarageDoor
-from custom_components.myq.exceptions import MyQApiError, MyQAuthenticationError
-from custom_components.myq.models import GarageDoor
 
 from .http import FakeResponse, FakeSession
 from .test_init import _entry

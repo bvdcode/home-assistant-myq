@@ -15,6 +15,14 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
+from custom_components.myq._vendor.myqcloud import (
+    MFA_METHOD_EMAIL,
+    GarageDoor,
+    MyQAuthenticationError,
+    MyQDevices,
+    OAuthTokens,
+)
+from custom_components.myq._vendor.myqcloud.push_receiver import DoorPushEvent
 from custom_components.myq.const import (
     COMMAND_UPDATE_INITIAL_INTERVAL,
     COMMAND_UPDATE_INTERVAL,
@@ -24,11 +32,7 @@ from custom_components.myq.const import (
     CONF_TOKENS,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
-    MFA_METHOD_EMAIL,
 )
-from custom_components.myq.exceptions import MyQAuthenticationError
-from custom_components.myq.models import GarageDoor, MyQDevices, OAuthTokens
-from custom_components.myq.push_receiver import DoorPushEvent
 from custom_components.myq.runtime import MyQRuntimeData
 
 EMAIL = "driver@example.com"

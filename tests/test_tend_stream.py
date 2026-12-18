@@ -347,7 +347,7 @@ async def test_cancelled_subscriber_allows_next_consumer_to_prepare(
 async def test_failed_preparation_is_sanitized_and_does_not_open_video(
     open_session: AsyncMock,
 ) -> None:
-    from custom_components.myq.exceptions import MyQApiError
+    from custom_components.myq._vendor.myqcloud.exceptions import MyQApiError
 
     token = AsyncMock(return_value="token")
     stream = TendLiveStream(AsyncMock(side_effect=MyQApiError("private")), token)
@@ -498,8 +498,8 @@ async def test_ha_playback_waits_for_wake_before_opening_http_source(
 ) -> None:
     from homeassistant.components.camera import Camera
 
+    from custom_components.myq._vendor.myqcloud.models import MyQCamera
     from custom_components.myq.camera import MyQCameraEntity
-    from custom_components.myq.models import MyQCamera
 
     camera = MyQCamera("TC-0001-12345678", True, "vkp-camera")
     entity = MyQCameraEntity(MagicMock(cameras={camera.serial_number: camera}), camera)
@@ -530,7 +530,7 @@ async def test_ha_playback_waits_for_wake_before_opening_http_source(
 async def test_preparation_error_preserves_cooldown_and_category(
     live: TendLiveStream, failure_name: str
 ) -> None:
-    from custom_components.myq.exceptions import (
+    from custom_components.myq._vendor.myqcloud.exceptions import (
         MyQAuthenticationError,
         MyQRateLimitError,
         MyQWakeTimeoutError,

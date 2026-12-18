@@ -6,11 +6,9 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from ._vendor.myqcloud import GarageDoor, MyQError, OpenerSetting
 from .const import DOMAIN
 from .entity import MyQEntity
-from .exceptions import MyQError
-from .models import GarageDoor
-from .opener_settings import OpenerSetting
 from .runtime import MyQConfigEntry
 from .settings_coordinator import OpenerSettingsCoordinator, SettingKey
 

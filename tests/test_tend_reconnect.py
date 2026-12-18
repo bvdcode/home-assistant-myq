@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from custom_components.myq.exceptions import MyQRateLimitError
+from custom_components.myq._vendor.myqcloud import MyQRateLimitError
 from custom_components.myq.tend_protocol import TendCameraTarget, TendStreamError
 from custom_components.myq.tend_stream import TendLiveStream
 

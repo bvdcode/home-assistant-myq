@@ -1,3 +1,6 @@
+[tool.myq.libraries]
+myqcloud = "c4ec6de92827c2b3c570cf262bcce1f664cf5fd2"
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]

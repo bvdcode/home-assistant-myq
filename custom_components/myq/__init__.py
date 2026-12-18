@@ -9,13 +9,10 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .client import MyQClient
+from ._vendor.myqcloud import MyQApiError, MyQAuth, MyQAuthenticationError, MyQClient, OAuthTokens
 from .const import CONF_TOKENS, DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
-from .exceptions import MyQApiError, MyQAuthenticationError
 from .keypad_preview import KeypadPreview
-from .models import OAuthTokens
-from .oauth import MyQAuth
 from .push_subscription import MyQPushSubscription, async_remove_push_subscription
 from .runtime import (
     MyQConfigData,

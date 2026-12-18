@@ -15,7 +15,7 @@ from homeassistant.helpers.aiohttp_client import (
     async_get_clientsession,
 )
 
-from .client import MyQClient
+from ._vendor.myqcloud import MyQAuth, MyQClient, MyQError, OAuthTokens
 from .config_flow_forms import (
     BROWSER_CALLBACK_SCHEMA,
     BROWSER_START_SCHEMA,
@@ -30,16 +30,7 @@ from .config_flow_forms import (
     MfaInput,
     PasswordInput,
 )
-from .const import (
-    CONF_CAMERA_LAN_ONLY,
-    CONF_EMAIL,
-    CONF_MFA_METHOD,
-    DEFAULT_MFA_METHOD,
-    DOMAIN,
-)
-from .exceptions import MyQError
-from .models import OAuthTokens
-from .oauth import MyQAuth
+from .const import CONF_CAMERA_LAN_ONLY, CONF_EMAIL, CONF_MFA_METHOD, DEFAULT_MFA_METHOD, DOMAIN
 from .runtime import MyQConfigData, MyQConfigEntry, tokens_to_data
 from .sign_in import MyQSignIn
 
