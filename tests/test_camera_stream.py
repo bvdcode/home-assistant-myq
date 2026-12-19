@@ -1,14 +1,15 @@
 """Live TC camera playback across the Home Assistant, myQ and Tend interfaces."""
 
 import asyncio
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator
 from dataclasses import replace
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from aiohttp import ClientSession
+from aiohttp import ClientResponse, ClientSession
 from homeassistant.components.camera import Camera
+from homeassistant.components.camera.prefs import DynamicStreamSettings
 from homeassistant.core import HomeAssistant
 
 from custom_components.myq._vendor.myqcloud import (
@@ -20,25 +21,17 @@ from custom_components.myq._vendor.myqcloud import (
     MyQRateLimitError,
 )
 from custom_components.myq._vendor.myqcloud.exceptions import MyQWakeTimeoutError
-from custom_components.myq._vendor.tendcam import TendSession, TendStreamError
+from custom_components.myq._vendor.tendcam import TendStreamError
 from custom_components.myq.camera import MyQCameraEntity
+from custom_components.myq.camera_media import CameraMedia
 from custom_components.myq.keypad_preview import KeypadPreview
 from custom_components.myq.keypad_state import KeypadState
+from tests.rtsp import RtspViewers, Viewer
+from tests.tend import IDR, PFRAME, PPS, SPS
 
 from .http import FakeResponse, FakeSession
 
 KEYPAD = MyQCamera("TC-0007-20000001", True, "vkp-camera")
-SPS = b"\x00\x00\x00\x01\x67s"
-PPS = b"\x00\x00\x00\x01\x68p"
-IDR = b"\x00\x00\x00\x01\x65i"
-PFRAME = b"\x00\x00\x00\x01\x61p"
-
-
-@pytest.fixture
-def open_session() -> Generator[AsyncMock]:
-    with patch.object(TendSession, "open", new_callable=AsyncMock) as opened:
-        opened.return_value = MagicMock(ended=False, media_path="unknown", close=AsyncMock())
-        yield opened
 
 
 @pytest.fixture
@@ -52,15 +45,16 @@ def coordinator(hass: HomeAssistant) -> MagicMock:
 @pytest.fixture
 async def entity(coordinator: MagicMock, socket_enabled: None) -> AsyncGenerator[MyQCameraEntity]:
     del socket_enabled
-    camera = MyQCameraEntity(coordinator, KEYPAD)
+    camera = MyQCameraEntity(CameraMedia(coordinator, KEYPAD))
     try:
         yield camera
     finally:
         await camera.async_will_remove_from_hass()
 
 
+@pytest.mark.parametrize("audio", [False, True])
 async def test_keypad_viewers_share_video_previews_and_diagnostics(
-    entity: MyQCameraEntity, coordinator: MagicMock, open_session: AsyncMock
+    entity: MyQCameraEntity, coordinator: MagicMock, open_session: AsyncMock, audio: bool
 ) -> None:
     state = KeypadState()
     one_viewer = asyncio.Event()
@@ -72,14 +66,26 @@ async def test_keypad_viewers_share_video_previews_and_diagnostics(
             one_viewer.set()
 
     coordinator.keypad_diagnostics.async_stream_event.side_effect = observe
-    url = await entity.stream_source()
-    assert url is not None and url.startswith("http://127.0.0.1:") and url.endswith(".h264")
+    view = MyQCameraEntity(entity._media, audio=True) if audio else entity
+    with patch.object(KeypadPreview, "received") as received:
+        url = await view.stream_source()
+    assert url is not None
     coordinator.client.async_prepare_keypad.assert_not_called()
     coordinator.client.async_access_token.assert_not_called()
     assert replace(state).phase == "idle" and state.active_consumers == 0
-    async with ClientSession() as client:
-        first, second = await asyncio.gather(client.get(url), client.get(url))
-        assert first.content_type == second.content_type == "video/h264"
+    async with ClientSession() as http, RtspViewers() as rtsp:
+        first: Viewer | ClientResponse
+        second: Viewer | ClientResponse
+        if audio:
+            assert url.startswith("rtsp://127.0.0.1:")
+            readers = await asyncio.gather(rtsp.play(url), rtsp.play(url))
+            assert all(reader.status == 200 for reader in readers)
+            first, second = readers
+        else:
+            assert url.startswith("http://127.0.0.1:") and url.endswith(".h264")
+            responses = await asyncio.gather(http.get(url), http.get(url))
+            assert all(response.content_type == "video/h264" for response in responses)
+            first, second = responses
         assert replace(state).phase == "connecting" and state.active_consumers == 2
         open_session.assert_awaited_once()
         coordinator.client.async_prepare_keypad.assert_awaited_once_with(KEYPAD)
@@ -89,9 +95,8 @@ async def test_keypad_viewers_share_video_previews_and_diagnostics(
         on_frame(PFRAME)
         assert replace(state).first_frame_seconds is None
         open_session.return_value.media_path = "lan"
-        with patch.object(KeypadPreview, "received") as received:
-            on_frame(SPS + PPS + IDR)
-            received.assert_called_once_with(SPS + PPS + IDR)
+        on_frame(SPS + PPS + IDR)
+        received.assert_called_once_with(SPS + PPS + IDR)
         assert replace(state).session_active and replace(state).first_frame_seconds is not None
         assert replace(state).transport == "lan" and state.last_transport == "lan"
         one_viewer.clear()
@@ -119,7 +124,9 @@ async def test_ha_playback_waits_for_wake_before_opening_http_source(
     coordinator.client.async_prepare_keypad.side_effect = slow_prepare
     url = await entity.stream_source()
     assert url is not None
-    with patch.object(Camera, "async_create_stream", new_callable=AsyncMock):
+    stream = MagicMock(dynamic_stream_settings=DynamicStreamSettings())
+    stream.outputs.return_value = {}
+    with patch.object(Camera, "async_create_stream", return_value=stream):
         playback = asyncio.create_task(entity.async_create_stream())
         await asyncio.wait_for(entered.wait(), 1)
         assert not playback.done()
@@ -147,7 +154,7 @@ async def test_concurrent_viewers_share_failed_wake_and_retry_only_after_delay(
     auth.async_access_token = AsyncMock(return_value="synthetic-token")
     coordinator.client = MyQClient(cast(ClientSession, session), auth)
     await entity.stream_source()
-    stream = entity._live_stream
+    stream = entity._media.live
     assert stream is not None
     with patch("custom_components.myq._vendor.tendcam.stream.monotonic", return_value=100) as clock:
         results = await asyncio.gather(
@@ -188,7 +195,7 @@ async def test_keypad_preparation_preserves_error_category_and_retry_delay(
     prepare = coordinator.client.async_prepare_keypad
     prepare.side_effect = [failure, "account:camera"]
     await entity.stream_source()
-    stream = entity._live_stream
+    stream = entity._media.live
     assert stream is not None
     with patch("custom_components.myq._vendor.tendcam.stream.monotonic", return_value=100) as clock:
         with pytest.raises(TendStreamError, match=expected) as result:

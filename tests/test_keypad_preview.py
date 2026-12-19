@@ -9,6 +9,7 @@ from homeassistant.core import HomeAssistant
 
 from custom_components.myq._vendor.myqcloud import MyQCamera
 from custom_components.myq.camera import MyQCameraEntity
+from custom_components.myq.camera_media import CameraMedia
 from custom_components.myq.keypad_preview import KeypadPreview
 
 SPS = b"\0\0\0\1\x67synthetic-sps"
@@ -25,10 +26,10 @@ async def test_keypad_preview_requests_do_not_authorize_poll_or_start_live(
     coordinator.cameras = {KEYPAD.serial_number: KEYPAD}
     coordinator.client.async_get_camera_image = AsyncMock()
     coordinator.client.async_access_token = AsyncMock()
-    camera = MyQCameraEntity(coordinator, KEYPAD)
+    camera = MyQCameraEntity(CameraMedia(coordinator, KEYPAD))
     for _ in range(3):
         assert await camera.async_camera_image() is None
-    assert camera._live_stream is None
+    assert camera._media.live is None
     coordinator.client.async_get_camera_image.assert_not_awaited()
     coordinator.client.async_access_token.assert_not_awaited()
 

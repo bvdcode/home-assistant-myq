@@ -5,7 +5,7 @@ from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from aiohttp import ClientConnectionError
-from homeassistant.components.camera import CameraEntityFeature, async_get_image
+from homeassistant.components.camera import CameraEntityFeature, async_get_image, ws_camera_stream
 from homeassistant.components.camera.const import StreamType
 from homeassistant.components.camera.helper import get_camera_from_entity_id
 from homeassistant.components.camera.prefs import DynamicStreamSettings
@@ -20,6 +20,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.util.ssl import client_context
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -33,15 +34,17 @@ from custom_components.myq._vendor.myqcloud import (
     MyQDevices,
 )
 from custom_components.myq._vendor.myqcloud.const import TEND_PARTNER_ID
-from custom_components.myq._vendor.tendcam import TendConfig, TendSourceError
-from custom_components.myq.camera import SNAPSHOT_FRAME_INTERVAL, MyQCameraEntity
-from custom_components.myq.const import (
-    CONF_EMAIL,
-    CONF_MFA_METHOD,
-    CONF_TOKENS,
-    DOMAIN,
+from custom_components.myq._vendor.tendcam import (
+    TendConfig,
+    TendLiveStream,
+    TendSourceError,
+    TendStreamError,
 )
+from custom_components.myq.camera import MyQCameraEntity
+from custom_components.myq.camera_media import SNAPSHOT_FRAME_INTERVAL, CameraMedia
+from custom_components.myq.const import CONF_EMAIL, CONF_MFA_METHOD, CONF_TOKENS, DOMAIN
 from custom_components.myq.runtime import MyQRuntimeData
+from tests.tend import TEND_CONFIG
 
 EMAIL = "driver@example.com"
 IMAGE = b"\xff\xd8\xff\xe0jpeg"
@@ -70,7 +73,8 @@ async def test_camera_returns_snapshot_for_attached_camera() -> None:
 
 async def test_live_stream_is_available_only_for_tc_camera() -> None:
     tc_entity, coordinator = _entity(DOOR)
-    with patch("custom_components.myq.camera.TendLiveStream") as stream_class:
+    coordinator.client.async_access_token = AsyncMock(return_value="token")
+    with patch("custom_components.myq.camera_media.TendLiveStream") as stream_class:
         stream_class.return_value.source_url = AsyncMock(
             return_value="http://127.0.0.1:1234/test.h264"
         )
@@ -78,7 +82,7 @@ async def test_live_stream_is_available_only_for_tc_camera() -> None:
         stream_class.assert_called_once_with(
             ANY,
             ANY,
-            config=TendConfig(TEND_PARTNER_ID, client_context()),
+            config=TendConfig(partner_id=TEND_PARTNER_ID, ssl_context=client_context()),
             idle_seconds=None,
             on_snapshot=None,
             lan_only=False,
@@ -87,15 +91,12 @@ async def test_live_stream_is_available_only_for_tc_camera() -> None:
             prepare_on_disconnect=False,
         )
         target, token = stream_class.call_args.args
-        fallback = stream_class.call_args.kwargs["fallback_target_supplier"]
         assert (await target()).opener_serial == "door-1"
         coordinator.client.async_get_camera_alias.assert_not_called()
-        coordinator.client.async_access_token.assert_not_called()
-        coordinator.client.async_get_camera_alias.return_value = "alias:mac1"
-        assert (await fallback()).destination == "alias:mac1"
-        coordinator.client.async_get_camera_alias.assert_awaited_once_with(DOOR.camera)
-        coordinator.client.async_access_token.return_value = "token"
         assert await token() == "token"
+        coordinator.client.async_get_camera_alias = AsyncMock(return_value="account:camera")
+        fallback = stream_class.call_args.kwargs["fallback_target_supplier"]
+        assert (await fallback()).destination == "account:camera"
 
     other = replace(DOOR, camera=MyQCamera("GW-0005-10000001", True))
     other_entity, _ = _entity(other)
@@ -105,7 +106,7 @@ async def test_live_stream_is_available_only_for_tc_camera() -> None:
 
 async def test_live_stream_starts_fresh_after_entity_is_re_added() -> None:
     entity, _ = _entity(DOOR)
-    with patch("custom_components.myq.camera.TendLiveStream") as stream_class:
+    with patch("custom_components.myq.camera_media.TendLiveStream") as stream_class:
         live = stream_class.return_value
         live.source_url = AsyncMock(return_value="http://127.0.0.1:1234/test.h264")
         live.close = AsyncMock()
@@ -151,6 +152,63 @@ async def test_removing_preloaded_stream_stops_worker_without_changing_preferenc
         await hass.async_add_executor_job(worker.join, 1)
 
 
+async def test_slow_camera_preload_does_not_delay_other_cameras() -> None:
+    first, _ = _entity(DOOR)
+    second, _ = _entity(replace(DOOR, serial_number="door-2"))
+    entered, stopped = asyncio.Event(), asyncio.Event()
+
+    async def token() -> str:
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+        return "token"
+
+    first._media.live = TendLiveStream(AsyncMock(), token, config=TEND_CONFIG)
+    settings = DynamicStreamSettings(preload_stream=True)
+    removed = MagicMock(dynamic_stream_settings=settings, start=AsyncMock(), stop=AsyncMock())
+    remaining = MagicMock(dynamic_stream_settings=settings, start=AsyncMock())
+    first.stream = removed
+    second.stream = remaining
+
+    async def preload() -> None:
+        for entity in (first, second):
+            stream = await entity.async_create_stream()
+            if stream is not None:
+                await stream.start()
+
+    try:
+        await asyncio.wait_for(preload(), 1)
+        await asyncio.wait_for(entered.wait(), 1)
+        removed.start.assert_awaited_once()
+        remaining.start.assert_awaited_once()
+        assert not stopped.is_set()
+    finally:
+        await asyncio.wait_for(first.async_will_remove_from_hass(), 1)
+    assert stopped.is_set()
+    removed.stop.assert_awaited_once()
+
+
+@pytest.mark.parametrize(("language", "failure"), [("en", OSError), ("ru", TendStreamError)])
+async def test_live_stream_failure_returns_a_localized_websocket_error(
+    hass: HomeAssistant, language: str, failure: type[Exception]
+) -> None:
+    hass.config.language = language
+    entity, _ = _entity(DOOR)
+    entity.hass = hass
+    entity.stream = MagicMock(dynamic_stream_settings=DynamicStreamSettings())
+    entity._media.live = MagicMock(prepare_for_playback=AsyncMock(side_effect=failure("private")))
+    connection = MagicMock()
+    with patch("homeassistant.components.camera.get_camera_from_entity_id", return_value=entity):
+        ws_camera_stream(hass, connection, {"id": 1, "entity_id": "camera.garage", "format": "hls"})
+        await hass.async_block_till_done(wait_background_tasks=True)
+    connection.async_handle_exception.assert_not_called()
+    messages = await async_get_translations(hass, language, "exceptions", {DOMAIN})
+    expected = messages[f"component.{DOMAIN}.exceptions.camera_stream_failed.message"]
+    connection.send_error.assert_called_once_with(1, "start_stream_failed", expected)
+
+
 async def test_concurrent_snapshot_requests_share_one_capture() -> None:
     entity, coordinator = _entity(DOOR)
     release = asyncio.Event()
@@ -161,7 +219,8 @@ async def test_concurrent_snapshot_requests_share_one_capture() -> None:
 
     coordinator.client.async_get_camera_image = AsyncMock(side_effect=capture)
     first = asyncio.create_task(entity.async_camera_image())
-    second = asyncio.create_task(entity.async_camera_image())
+    audio = MyQCameraEntity(entity._media, audio=True)
+    second = asyncio.create_task(audio.async_camera_image())
     await asyncio.sleep(0)
     release.set()
 
@@ -173,7 +232,7 @@ async def test_concurrent_snapshot_requests_share_one_capture() -> None:
 
 async def test_snapshot_viewers_share_one_capture_per_frame_interval() -> None:
     entity, coordinator = _entity(DOOR)
-    with patch("custom_components.myq.camera.time.monotonic", return_value=100) as clock:
+    with patch("custom_components.myq.camera_media.time.monotonic", return_value=100) as clock:
         assert await entity.async_camera_image() == IMAGE
         clock.return_value = 100 + SNAPSHOT_FRAME_INTERVAL - 0.1
         assert await entity.async_camera_image() == IMAGE
@@ -187,7 +246,7 @@ async def test_snapshot_viewers_share_one_capture_per_frame_interval() -> None:
 
 async def test_expired_snapshot_does_not_hide_a_capture_failure() -> None:
     entity, coordinator = _entity(DOOR)
-    with patch("custom_components.myq.camera.time.monotonic", return_value=100) as clock:
+    with patch("custom_components.myq.camera_media.time.monotonic", return_value=100) as clock:
         assert await entity.async_camera_image() == IMAGE
         clock.return_value = 100 + SNAPSHOT_FRAME_INTERVAL
         coordinator.client.async_get_camera_image.side_effect = MyQApiError("Snapshot unavailable")
@@ -247,7 +306,7 @@ async def test_missing_door_or_camera_has_no_snapshot() -> None:
     coordinator.client.async_get_camera_image.assert_not_awaited()
 
 
-async def test_setup_adds_camera_only_for_doors_with_cameras(hass: HomeAssistant) -> None:
+def _add_entry(hass: HomeAssistant) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id=EMAIL,
@@ -263,6 +322,11 @@ async def test_setup_adds_camera_only_for_doors_with_cameras(hass: HomeAssistant
         },
     )
     entry.add_to_hass(hass)
+    return entry
+
+
+async def test_setup_adds_camera_only_for_doors_with_cameras(hass: HomeAssistant) -> None:
+    entry = _add_entry(hass)
     other_door = replace(DOOR, serial_number="door-2", name="Side garage", camera=None)
     client = MagicMock()
     client.async_read_opener_setting = AsyncMock(return_value=None)
@@ -323,21 +387,7 @@ async def test_webrtc_is_restored_when_camera_becomes_available(
     provider = MagicMock(spec=CameraWebRTCProvider)
     provider.async_is_supported.return_value = True
     async_register_webrtc_provider(hass, provider)
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        unique_id=EMAIL,
-        title=EMAIL,
-        data={
-            CONF_EMAIL: EMAIL,
-            CONF_MFA_METHOD: MFA_METHOD_EMAIL,
-            CONF_TOKENS: {
-                "access_token": "access",
-                "refresh_token": "refresh",
-                "expires_at": 9876543210.0,
-            },
-        },
-    )
-    entry.add_to_hass(hass)
+    entry = _add_entry(hass)
     assert DOOR.camera is not None
     offline_door = replace(
         DOOR, online=opener_online, camera=replace(DOOR.camera, online=camera_online)
@@ -348,7 +398,7 @@ async def test_webrtc_is_restored_when_camera_becomes_available(
 
     with (
         patch("custom_components.myq.MyQClient", return_value=client),
-        patch("custom_components.myq.camera.TendLiveStream") as stream_class,
+        patch("custom_components.myq.camera_media.TendLiveStream") as stream_class,
     ):
         live = stream_class.return_value
         live.source_url = AsyncMock(return_value="http://127.0.0.1:1234/test.h264")
@@ -365,7 +415,8 @@ async def test_webrtc_is_restored_when_camera_becomes_available(
 
             runtime = cast(MyQRuntimeData, entry.runtime_data)
 
-            def source_url() -> str:
+            def source_url(*, audio: bool) -> str:
+                assert not audio
                 runtime.coordinator.async_update_listeners()
                 return "http://127.0.0.1:1234/test.h264"
 
@@ -394,26 +445,36 @@ def _entity(door: GarageDoor) -> tuple[MyQCameraEntity, MagicMock]:
     coordinator.config_entry = None
     coordinator.data = {door.serial_number: door}
     coordinator.client.async_get_camera_image = AsyncMock(return_value=IMAGE)
-    coordinator.client.async_access_token = AsyncMock()
     coordinator.client.async_get_camera_alias = AsyncMock()
+    coordinator.client.async_access_token = AsyncMock()
     assert door.camera is not None
-    return MyQCameraEntity(coordinator, door.camera, door=door), coordinator
+    return MyQCameraEntity(CameraMedia(coordinator, door.camera, door=door)), coordinator
 
 
 async def test_camera_passes_lan_only_option_to_shared_stream() -> None:
     entity, coordinator = _entity(DOOR)
     coordinator.config_entry = MockConfigEntry(domain=DOMAIN, options={"camera_lan_only": True})
-    with patch("custom_components.myq.camera.TendLiveStream") as factory:
-        factory.return_value.source_url = AsyncMock(return_value="http://127.0.0.1/video")
+    with patch("custom_components.myq.camera_media.TendLiveStream") as factory:
+        factory.return_value.source_url = AsyncMock(return_value="http://127.0.0.1:1234/video.h264")
         await entity.stream_source()
-        assert factory.call_args.kwargs["lan_only"] is True
+        factory.assert_called_once_with(
+            ANY,
+            ANY,
+            config=TendConfig(partner_id=TEND_PARTNER_ID, ssl_context=client_context()),
+            idle_seconds=None,
+            on_snapshot=None,
+            lan_only=True,
+            fallback_target_supplier=ANY,
+            on_diagnostic=None,
+            prepare_on_disconnect=False,
+        )
 
 
 async def test_stream_credentials_and_alias_errors_expose_only_the_category() -> None:
     entity, coordinator = _entity(DOOR)
     coordinator.client.async_access_token.side_effect = MyQAuthenticationError("private")
     coordinator.client.async_get_camera_alias.side_effect = MyQApiError("private")
-    with patch("custom_components.myq.camera.TendLiveStream") as factory:
+    with patch("custom_components.myq.camera_media.TendLiveStream") as factory:
         factory.return_value.source_url = AsyncMock(return_value="http://127.0.0.1/video")
         await entity.stream_source()
         token = factory.call_args.args[1]
@@ -437,9 +498,168 @@ async def test_camera_alias_lookup_has_a_short_deadline() -> None:
 
     coordinator.client.async_get_camera_alias = AsyncMock(side_effect=slow_alias)
     with (
-        patch("custom_components.myq.camera._CAMERA_ALIAS_TIMEOUT", 0.01),
+        patch("custom_components.myq.camera_media._CAMERA_ALIAS_TIMEOUT", 0.01),
         pytest.raises(TimeoutError),
     ):
-        await asyncio.wait_for(entity._async_camera_target(), 1)
+        await asyncio.wait_for(entity._media._async_camera_target(), 1)
     assert cancelled.is_set()
     coordinator.client.async_get_camera_alias.assert_awaited_once_with(DOOR.camera)
+
+
+def test_only_the_optional_tc_view_declares_two_way_audio() -> None:
+    with patch(
+        "custom_components.myq.camera.ha_camera.CameraEntityCapabilities", create=True
+    ) as capabilities:
+        _entity(replace(DOOR, camera=MyQCamera("GW-0005-10000001", True)))
+        capabilities.assert_not_called()
+        plain, _ = _entity(DOOR)
+        capabilities.assert_not_called()
+        MyQCameraEntity(plain._media, audio=True)
+        capabilities.assert_called_once_with(two_way_audio=True)
+
+
+async def test_audio_is_enabled_per_device_without_changing_the_original_camera(
+    hass: HomeAssistant, socket_enabled: None
+) -> None:
+    del socket_enabled
+    assert await async_setup_component(hass, "camera", {})
+    provider = MagicMock(spec=CameraWebRTCProvider)
+    provider.async_is_supported.return_value = True
+    async_register_webrtc_provider(hass, provider)
+    entry = _add_entry(hass)
+    registry = er.async_get(hass)
+    client = MagicMock()
+    client.async_read_opener_setting = AsyncMock(return_value=None)
+    client.async_get_camera_image = AsyncMock(return_value=IMAGE)
+    standalone = MyQCamera("TC-0007-20000001", True, "vkp-camera", "Keypad")
+    older = MyQCamera("GW-0005-10000002", True)
+    assert DOOR.camera is not None
+    client.async_get_devices = AsyncMock(
+        return_value=MyQDevices((DOOR,), (DOOR.camera, standalone, older))
+    )
+
+    with patch("custom_components.myq.MyQClient", return_value=client):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        video_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera")
+        audio_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera_with_audio")
+        assert video_id and audio_id
+        video_entry, audio_entry = registry.async_get(video_id), registry.async_get(audio_id)
+        assert video_entry and audio_entry
+        assert video_entry.device_id == audio_entry.device_id
+        assert audio_entry.disabled_by == er.RegistryEntryDisabler.INTEGRATION
+        assert hass.states.get(audio_id) is None
+        assert hass.states.is_state(video_id, "idle")
+        assert all(
+            call.args[0].startswith("http://127.0.0.1:")
+            for call in provider.async_is_supported.call_args_list
+        )
+        for camera in (DOOR.camera, older):
+            assert (
+                registry.async_get_entity_id(
+                    "camera", DOMAIN, f"{camera.serial_number}_camera_with_audio"
+                )
+                is None
+            )
+        keypad_audio = registry.async_get_entity_id(
+            "camera", DOMAIN, f"{standalone.serial_number}_camera_with_audio"
+        )
+        assert keypad_audio
+        registry.async_update_entity(audio_id, disabled_by=None)
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        try:
+            assert registry.async_get_entity_id("camera", DOMAIN, "door-1_camera") == video_id
+            assert hass.states.get(keypad_audio) is None
+            sound = hass.states.get(audio_id)
+            assert sound and sound.attributes["friendly_name"] == "Main garage Camera with audio"
+            video = get_camera_from_entity_id(hass, video_id)
+            audio = get_camera_from_entity_id(hass, audio_id)
+            video_url, audio_url = await asyncio.gather(
+                video.stream_source(), audio.stream_source()
+            )
+            assert video_url and video_url.startswith("http://127.0.0.1:")
+            assert audio_url and audio_url.startswith("rtsp://127.0.0.1:")
+            client.async_access_token.assert_not_called()
+            client.async_prepare_keypad.assert_not_called()
+            client.async_get_camera_alias.assert_not_called()
+            await asyncio.gather(async_get_image(hass, video_id), async_get_image(hass, audio_id))
+            client.async_get_camera_image.assert_awaited_once_with(DOOR.camera)
+        finally:
+            assert await hass.config_entries.async_unload(entry.entry_id)
+            await hass.async_block_till_done()
+
+
+async def test_keypad_views_share_one_wake_and_preview_until_the_last_entity_leaves(
+    hass: HomeAssistant, socket_enabled: None
+) -> None:
+    from aiohttp import ClientSession
+
+    from custom_components.myq._vendor.tendcam import TendSession
+    from custom_components.myq.keypad_preview import KeypadPreview
+    from tests.rtsp import RtspViewers
+
+    del socket_enabled
+    entry = _add_entry(hass)
+    keypad = MyQCamera("TC-0007-20000001", True, "vkp-camera", "Keypad")
+    client = MagicMock()
+    client.async_get_devices = AsyncMock(return_value=MyQDevices(cameras=(keypad,)))
+    client.async_access_token = AsyncMock(return_value="token")
+    client.async_prepare_keypad = AsyncMock(return_value="account:camera")
+    registry = er.async_get(hass)
+    session = MagicMock(ended=False, close=AsyncMock())
+    with (
+        patch("custom_components.myq.MyQClient", return_value=client),
+        patch.object(TendSession, "open", return_value=session) as opened,
+        patch.object(KeypadPreview, "_decode", return_value=IMAGE) as decode,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        video_id = registry.async_get_entity_id("camera", DOMAIN, f"{keypad.serial_number}_camera")
+        audio_id = registry.async_get_entity_id(
+            "camera", DOMAIN, f"{keypad.serial_number}_camera_with_audio"
+        )
+        assert video_id and audio_id
+        registry.async_update_entity(audio_id, disabled_by=None)
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        try:
+            video = get_camera_from_entity_id(hass, video_id)
+            audio = get_camera_from_entity_id(hass, audio_id)
+            video_url, audio_url = await asyncio.gather(
+                video.stream_source(), audio.stream_source()
+            )
+            assert video_url and audio_url
+            client.async_prepare_keypad.assert_not_called()
+            async with ClientSession() as http, RtspViewers() as rtsp:
+                response, viewer = await asyncio.gather(
+                    http.get(video_url), rtsp.play(audio_url, tracks=("video", "audio"))
+                )
+                assert response.status == viewer.status == 200
+                opened.assert_awaited_once()
+                client.async_prepare_keypad.assert_awaited_once_with(keypad)
+                client.async_access_token.assert_awaited_once()
+                on_frame = opened.call_args.args[2]
+                keyframe = b"\0\0\1\x67s\0\0\1\x68p\0\0\1\x65i"
+                on_frame(keyframe)
+                assert (
+                    await asyncio.wait_for(response.content.readexactly(len(keyframe)), 1)
+                    == keyframe
+                )
+                assert await viewer.video(3) == [b"\x67s", b"\x68p", b"\x65i"]
+                assert await video.async_camera_image() == await audio.async_camera_image() == IMAGE
+                decode.assert_awaited_once_with(keyframe)
+                assert video.extra_state_attributes == audio.extra_state_attributes
+                client.async_get_camera_image.assert_not_called()
+                await audio.async_remove()
+                session.audio.unsubscribe.assert_called_once()
+                session.close.assert_not_awaited()
+                delta = b"\0\0\1\x61p"
+                on_frame(delta)
+                assert await asyncio.wait_for(response.content.readexactly(len(delta)), 1) == delta
+                assert await video.async_camera_image() == IMAGE
+                response.close()
+        finally:
+            assert await hass.config_entries.async_unload(entry.entry_id)
+            await hass.async_block_till_done()
+        session.close.assert_awaited_once()

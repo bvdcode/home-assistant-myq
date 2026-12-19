@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "Kamera"
+      },
+      "camera_with_audio": {
+        "name": "Kamera se zvukem"
       }
     },
     "button": {
@@ -224,6 +227,9 @@
     },
     "command_failed": {
       "message": "Příkaz MyQ pro garážová vrata selhal."
+    },
+    "camera_stream_failed": {
+      "message": "Živý přenos z kamery MyQ se nepodařilo spustit."
     },
     "camera_image_failed": {
       "message": "Snímek z kamery MyQ se nepodařilo načíst."

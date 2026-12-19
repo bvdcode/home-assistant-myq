@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "Camera"
+      },
+      "camera_with_audio": {
+        "name": "Camera met geluid"
       }
     },
     "button": {
@@ -224,6 +227,9 @@
     },
     "command_failed": {
       "message": "De MyQ-opdracht voor de garagedeur is mislukt."
+    },
+    "camera_stream_failed": {
+      "message": "De livestream van de MyQ-camera kon niet worden gestart."
     },
     "camera_image_failed": {
       "message": "De momentopname van de MyQ-camera kon niet worden opgehaald."

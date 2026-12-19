@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "Kamera"
+      },
+      "camera_with_audio": {
+        "name": "Kamera med lyd"
       }
     },
     "button": {
@@ -224,6 +227,9 @@
     },
     "command_failed": {
       "message": "MyQ-kommandoen til garageporten mislykkedes."
+    },
+    "camera_stream_failed": {
+      "message": "Kunne ikke starte livestreamen fra MyQ-kameraet."
     },
     "camera_image_failed": {
       "message": "Billedet fra MyQ-kameraet kunne ikke hentes."

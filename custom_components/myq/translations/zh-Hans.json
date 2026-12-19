@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "摄像头"
+      },
+      "camera_with_audio": {
+        "name": "带音频的摄像头"
       }
     },
     "button": {
@@ -224,6 +227,9 @@
     },
     "command_failed": {
       "message": "MyQ 车库门命令执行失败。"
+    },
+    "camera_stream_failed": {
+      "message": "无法启动 MyQ 摄像头的实时视频流。"
     },
     "camera_image_failed": {
       "message": "无法获取 MyQ 摄像头的快照。"

@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "Kamera"
+      },
+      "camera_with_audio": {
+        "name": "Kamera mit Ton"
       }
     },
     "button": {
@@ -224,6 +227,9 @@
     },
     "command_failed": {
       "message": "Der MyQ-Befehl für das Garagentor ist fehlgeschlagen."
+    },
+    "camera_stream_failed": {
+      "message": "Der Livestream der MyQ-Kamera konnte nicht gestartet werden."
     },
     "camera_image_failed": {
       "message": "Das Standbild der MyQ-Kamera konnte nicht abgerufen werden."

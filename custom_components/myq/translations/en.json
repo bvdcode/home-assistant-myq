@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "Camera"
+      },
+      "camera_with_audio": {
+        "name": "Camera with audio"
       }
     },
     "button": {
@@ -224,6 +227,9 @@
     },
     "command_failed": {
       "message": "The MyQ garage-door command failed."
+    },
+    "camera_stream_failed": {
+      "message": "Could not start the MyQ camera live stream."
     },
     "camera_image_failed": {
       "message": "The MyQ camera snapshot could not be retrieved."

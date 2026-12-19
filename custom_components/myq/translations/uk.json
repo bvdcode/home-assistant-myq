@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "Камера"
+      },
+      "camera_with_audio": {
+        "name": "Камера зі звуком"
       }
     },
     "button": {
@@ -224,6 +227,9 @@
     },
     "command_failed": {
       "message": "Не вдалося виконати команду керування гаражними воротами MyQ."
+    },
+    "camera_stream_failed": {
+      "message": "Не вдалося запустити відеопотік із камери MyQ."
     },
     "camera_image_failed": {
       "message": "Не вдалося отримати знімок із камери MyQ."

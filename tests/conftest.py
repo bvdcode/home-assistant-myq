@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from custom_components.myq._vendor.myqcloud import MyQDevices
+from custom_components.myq._vendor.tendcam import TendSession
 
 
 @pytest.fixture(autouse=True)
@@ -44,3 +45,10 @@ def mock_myq_client() -> Generator[MagicMock]:
         client = client_class.return_value
         client.async_get_devices = AsyncMock(return_value=MyQDevices())
         yield client
+
+
+@pytest.fixture
+def open_session() -> Generator[AsyncMock]:
+    with patch.object(TendSession, "open", new_callable=AsyncMock) as opened:
+        opened.return_value = MagicMock(ended=False, media_path="unknown", close=AsyncMock())
+        yield opened

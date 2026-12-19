@@ -1,44 +1,25 @@
 """Snapshots and live video from attached and standalone MyQ cameras."""
 
-import asyncio
-import time
-from collections.abc import Awaitable, Callable
+import logging
 
-from aiohttp import ClientError
+from homeassistant.components import camera as ha_camera
 from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.camera.prefs import DynamicStreamSettings
 from homeassistant.components.stream import Stream
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.util.ssl import client_context
 
-from ._vendor.myqcloud import GarageDoor, MyQApiError, MyQCamera, MyQError, MyQRateLimitError
-from ._vendor.myqcloud.const import TEND_PARTNER_ID
-from ._vendor.tendcam import TendCameraTarget, TendConfig, TendLiveStream, TendSourceError
-from .const import CONF_CAMERA_LAN_ONLY, DOMAIN
+from ._vendor.tendcam import TendStreamError
+from .camera_media import SNAPSHOT_FRAME_INTERVAL, CameraMedia
+from .const import DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import myq_device_info
-from .keypad_preview import KeypadPreview
 from .runtime import MyQConfigEntry
 
-SNAPSHOT_FRAME_INTERVAL = 30.0
-_KEYPAD_IDLE_SECONDS = 20
-_CAMERA_ALIAS_TIMEOUT = 5
-
-
-def _stream_supplier[T](supply: Callable[[], Awaitable[T]]) -> Callable[[], Awaitable[T]]:
-    """Pass cloud retry delays to the stream without exposing response bodies."""
-
-    async def fetch() -> T:
-        try:
-            return await supply()
-        except MyQError as error:
-            delay = error.retry_after if isinstance(error, MyQRateLimitError) else None
-            raise TendSourceError(error, retry_after=delay) from None
-
-    return fetch
+_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
@@ -49,113 +30,74 @@ async def async_setup_entry(
     """Keep attached cameras on their doors and add standalone camera devices."""
     del hass
     coordinator = entry.runtime_data.coordinator
+    sources = [
+        CameraMedia(coordinator, door.camera, door=door)
+        for door in coordinator.data.values()
+        if door.camera is not None
+    ]
+    sources.extend(CameraMedia(coordinator, camera) for camera in coordinator.cameras.values())
     entities: list[MyQCameraEntity] = []
-    for door in coordinator.data.values():
-        if door.camera is not None:
-            entities.append(MyQCameraEntity(coordinator, door.camera, door=door))
-    entities.extend(MyQCameraEntity(coordinator, camera) for camera in coordinator.cameras.values())
+    for source in sources:
+        entities.append(MyQCameraEntity(source))
+        if source.supports_stream:
+            entities.append(MyQCameraEntity(source, audio=True))
     async_add_entities(entities)
 
 
 class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
-    """One camera identified independently of its optional garage-door device."""
+    """A video or audio-enabled view of a single MyQ camera."""
 
     _attr_has_entity_name = True
     _attr_frame_interval = SNAPSHOT_FRAME_INTERVAL
-    _attr_translation_key = "camera"
 
-    def __init__(
-        self,
-        coordinator: MyQDataUpdateCoordinator,
-        camera: MyQCamera,
-        *,
-        door: GarageDoor | None = None,
-    ) -> None:
-        super().__init__(coordinator)
+    def __init__(self, media: CameraMedia, *, audio: bool = False) -> None:
+        super().__init__(media.coordinator)
         Camera.__init__(self)
-        self._camera_serial = camera.serial_number
-        self._opener_serial: str | None = None
-        if door is not None:
-            self._opener_serial = door.serial_number
-            self._attr_unique_id = f"{door.serial_number}_camera"
-            self._attr_device_info = myq_device_info(
-                door.serial_number, name=door.name, model=door.device_model
-            )
-        else:
-            self._attr_unique_id = f"{camera.serial_number}_camera"
-            self._attr_device_info = myq_device_info(
-                camera.serial_number, name=camera.name, model=camera.device_model
-            )
-        self._preview = (
-            KeypadPreview(coordinator.hass, camera.serial_number, self._preview_updated)
-            if camera.is_video_keypad
-            else None
+        self._media = media
+        self._audio = audio
+        device = media.device
+        self._attr_translation_key = "camera_with_audio" if audio else "camera"
+        self._attr_unique_id = f"{device.serial_number}_{self._attr_translation_key}"
+        self._attr_entity_registry_enabled_default = not audio
+        self._attr_device_info = myq_device_info(
+            device.serial_number, name=device.name, model=device.device_model
         )
-        self._capture_lock = asyncio.Lock()
-        self._image: bytes | None = None
-        self._captured_at = 0.0
-        self._live_stream: TendLiveStream | None = None
         self._was_available: bool = self.available
-        if camera.serial_prefix == "TC":
+        if media.supports_stream:
             self._attr_supported_features = CameraEntityFeature.STREAM
             self.stream_options = {"use_wallclock_as_timestamps": True}
+            if audio and hasattr(ha_camera, "CameraEntityCapabilities"):
+                self._attr_camera_entity_capabilities = ha_camera.CameraEntityCapabilities(
+                    two_way_audio=True
+                )
 
     async def async_added_to_hass(self) -> None:
-        """Restore a passive preview before publishing its capture time."""
+        """Subscribe to updates for this view."""
         await super().async_added_to_hass()
-        if self._preview is not None:
-            await self._preview.load()
-            self.coordinator.keypad_diagnostics.async_set_snapshot_time(
-                self._camera_serial, self._preview.captured_at
-            )
-
-    def _received_snapshot(self, frame: bytes) -> None:
-        if self._preview is not None:
-            self._preview.received(frame)
-
-    def _preview_updated(self) -> None:
-        if self._preview is not None:
-            self.coordinator.keypad_diagnostics.async_set_snapshot_time(
-                self._camera_serial, self._preview.captured_at
-            )
-            if self.hass and self.entity_id:
-                self.async_write_ha_state()
-
-    @property
-    def camera(self) -> MyQCamera | None:
-        """Return the current camera metadata from discovery."""
-        if self._opener_serial is None:
-            return self.coordinator.cameras.get(self._camera_serial)
-        door = self.coordinator.data.get(self._opener_serial)
-        return door.camera if door is not None else None
+        await self._media.attach(audio=self._audio, update=self.async_write_ha_state)
 
     @property
     def model(self) -> str | None:
         """Read the model from the current camera discovery result."""
-        return self.camera.device_model if self.camera is not None else None
+        camera = self._media.camera
+        return camera.device_model if camera is not None else None
 
     @property
     def extra_state_attributes(self) -> dict[str, str | None] | None:
         """Expose the non-identifying serial prefix used to select video support."""
-        camera = self.camera
+        camera = self._media.camera
         if camera is None or camera.serial_prefix is None:
             return None
         attributes: dict[str, str | None] = {"camera_serial_prefix": camera.serial_prefix}
-        if self._preview is not None:
-            at = self._preview.captured_at
+        if (preview := self._media.preview) is not None:
+            at = preview.captured_at
             attributes["preview_updated"] = at.isoformat() if at is not None else None
         return attributes
 
     @property
     def available(self) -> bool:
         """Require both the camera and its owning opener to remain available."""
-        camera = self.camera
-        if not super().available or camera is None or camera.online is False:
-            return False
-        if self._opener_serial is not None:
-            door = self.coordinator.data.get(self._opener_serial)
-            return door is not None and door.online is not False
-        return True
+        return super().available and self._media.available
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -172,99 +114,47 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
     ) -> bytes | None:
         """Capture one JPEG, sharing the result with concurrent callers."""
         del width, height
-        camera = self.camera
-        if camera is None:
-            return None
-        if self._preview is not None:
-            return await self._preview.image()
-        async with self._capture_lock:
-            if (
-                self._image is not None
-                and time.monotonic() - self._captured_at < SNAPSHOT_FRAME_INTERVAL
-            ):
-                return self._image
-            try:
-                self._image = await self.coordinator.client.async_get_camera_image(camera)
-            except (ClientError, MyQError, TimeoutError) as error:
-                raise HomeAssistantError(
-                    translation_domain=DOMAIN, translation_key="camera_image_failed"
-                ) from error
-            self._captured_at = time.monotonic()
-            return self._image
+        return await self._media.image()
 
     async def async_create_stream(self) -> Stream | None:
-        """Prepare battery camera playback before starting its stream reader."""
-        stream = await super().async_create_stream()
-        camera = self.camera
-        if stream and camera and camera.is_video_keypad and self._live_stream:
-            await self._live_stream.prepare_for_playback()
-        return stream
+        """Prepare the shared TC session without blocking other cameras during preload."""
+        try:
+            stream = await super().async_create_stream()
+            if stream is None or self._media.live is None:
+                return stream
+            can_play = await self._media.live.prepare_for_playback(
+                audio=self._audio,
+                preload_enabled=lambda: stream.dynamic_stream_settings.preload_stream,
+                playback_active=lambda: (
+                    bool(stream.outputs())
+                    or (stream.dynamic_stream_settings.preload_stream and not stream.available)
+                ),
+            )
+        except (TendStreamError, OSError) as error:
+            _LOGGER.debug("MyQ camera stream startup failed: %s", type(error).__name__)
+            messages = await async_get_translations(
+                self.hass, self.hass.config.language, "exceptions", {DOMAIN}
+            )
+            raise HomeAssistantError(
+                messages[f"component.{DOMAIN}.exceptions.camera_stream_failed.message"],
+                translation_domain=DOMAIN,
+                translation_key="camera_stream_failed",
+            ) from error
+        return stream if can_play else None
 
     async def stream_source(self) -> str | None:
-        """Provide a local H.264 source for TC cameras."""
-        camera = self.camera
-        if not self.available or camera is None or camera.serial_prefix != "TC":
+        """Keep video on HTTP and use RTSP for the optional audio view."""
+        if not self.available:
             return None
-        if self._live_stream is None:
-            self._live_stream = TendLiveStream(
-                _stream_supplier(self._async_stream_target),
-                _stream_supplier(self.coordinator.client.async_access_token),
-                config=TendConfig(partner_id=TEND_PARTNER_ID, ssl_context=client_context()),
-                idle_seconds=_KEYPAD_IDLE_SECONDS if self._preview is not None else None,
-                on_snapshot=self._received_snapshot if self._preview is not None else None,
-                fallback_target_supplier=(
-                    _stream_supplier(self._async_camera_target)
-                    if self._opener_serial is not None
-                    else None
-                ),
-                lan_only=bool(
-                    self.coordinator.config_entry.options.get(CONF_CAMERA_LAN_ONLY, False)
-                )
-                if self.coordinator.config_entry
-                else False,
-                on_diagnostic=self._runtime_diagnostic if camera.is_video_keypad else None,
-                prepare_on_disconnect=camera.is_video_keypad,
-            )
-        return await self._live_stream.source_url()
-
-    def _runtime_diagnostic(self, event: str, value: str | int | float | None) -> None:
-        self.coordinator.keypad_diagnostics.async_stream_event(self._camera_serial, event, value)
-
-    async def _async_stream_target(self) -> TendCameraTarget:
-        camera = self.camera
-        if camera is None:
-            raise MyQApiError("Camera is no longer available")
-        alias = None
-        if camera.is_video_keypad:
-            alias = await self.coordinator.client.async_prepare_keypad(camera)
-        if self._opener_serial is not None:
-            return TendCameraTarget(opener_serial=self._opener_serial)
-        if alias is not None:
-            return TendCameraTarget(destination=alias)
-        return await self._async_camera_target()
-
-    async def _async_camera_target(self) -> TendCameraTarget:
-        """Resolve the current camera's exact destination within a bounded wait."""
-        camera = self.camera
-        if camera is None:
-            raise MyQApiError("Camera is no longer available")
-        async with asyncio.timeout(_CAMERA_ALIAS_TIMEOUT):
-            destination = await self.coordinator.client.async_get_camera_alias(camera)
-        return TendCameraTarget(destination=destination)
+        return await self._media.source_url(audio=self._audio)
 
     async def async_will_remove_from_hass(self) -> None:
-        """Close the source before waiting for the stream reader to stop."""
+        """Stop this view without interrupting other viewers of the same camera."""
         try:
-            if self._live_stream is not None:
-                await self._live_stream.close()
+            await self._media.detach(audio=self._audio)
         finally:
-            try:
-                if self._preview is not None:
-                    await self._preview.close()
-            finally:
-                self._live_stream = None
-                if self.stream is not None:
-                    self.stream.dynamic_stream_settings = DynamicStreamSettings()
-                    await self.stream.stop()
-                    self.stream = None
-                await super().async_will_remove_from_hass()
+            if self.stream is not None:
+                self.stream.dynamic_stream_settings = DynamicStreamSettings()
+                await self.stream.stop()
+                self.stream = None
+            await super().async_will_remove_from_hass()

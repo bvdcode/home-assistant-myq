@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "Telecamera"
+      },
+      "camera_with_audio": {
+        "name": "Telecamera con audio"
       }
     },
     "button": {
@@ -224,6 +227,9 @@
     },
     "command_failed": {
       "message": "Il comando MyQ per la porta del garage non è riuscito."
+    },
+    "camera_stream_failed": {
+      "message": "Impossibile avviare la diretta video della telecamera MyQ."
     },
     "camera_image_failed": {
       "message": "Impossibile recuperare un’immagine dalla telecamera MyQ."

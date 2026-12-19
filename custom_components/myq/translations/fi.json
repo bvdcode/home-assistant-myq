@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "Kamera"
+      },
+      "camera_with_audio": {
+        "name": "Kamera äänellä"
       }
     },
     "button": {
@@ -224,6 +227,9 @@
     },
     "command_failed": {
       "message": "MyQ-autotallin oven komento epäonnistui."
+    },
+    "camera_stream_failed": {
+      "message": "MyQ-kameran suoraa videolähetystä ei voitu käynnistää."
     },
     "camera_image_failed": {
       "message": "MyQ-kameran tilannekuvaa ei voitu hakea."
