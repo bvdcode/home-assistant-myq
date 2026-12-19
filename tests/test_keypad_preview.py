@@ -97,3 +97,26 @@ async def test_cancelled_conversion_reaps_decoder(hass: HomeAssistant) -> None:
         await preview.image()
     process.kill.assert_called_once()
     process.wait.assert_awaited_once()
+
+
+async def test_final_pending_snapshot_updates_the_sensor_on_detach(hass: HomeAssistant) -> None:
+    coordinator = MagicMock(hass=hass, cameras={KEYPAD.serial_number: KEYPAD})
+    media = CameraMedia(coordinator, KEYPAD)
+    listener = MagicMock()
+    await media.attach(audio=False, update=listener)
+    preview = media.preview
+    assert preview is not None
+    publish = coordinator.keypad_diagnostics.async_set_snapshot_time
+    with patch.object(preview, "_decode", return_value=JPEG):
+        preview.received(SPS + PPS + IDR)
+        assert await preview.image() == JPEG
+        publish.reset_mock()
+        listener.reset_mock()
+        preview.received(SPS + PPS + IDR + b"second")
+        await media.detach(audio=False)
+
+    restored = KeypadPreview(hass, KEYPAD.serial_number)
+    await restored.load()
+    assert restored.captured_at is not None
+    publish.assert_called_once_with(KEYPAD.serial_number, restored.captured_at)
+    listener.assert_not_called()

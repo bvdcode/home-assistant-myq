@@ -122,8 +122,10 @@ class CameraMedia:
                     await live.close()
             finally:
                 if self._preview is not None:
-                    preview, self._preview = self._preview, None
-                    await preview.close()
+                    try:
+                        await self._preview.close()
+                    finally:
+                        self._preview = None
 
     async def image(self) -> bytes | None:
         """Capture at most one JPEG per interval across both views."""
