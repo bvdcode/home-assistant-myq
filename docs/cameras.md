@@ -16,12 +16,31 @@ only. For a powered garage camera, see [using the stream in Frigate](frigate.md)
 
 Viewers share one camera session. On garage cameras it closes 60 seconds after
 the last viewer disconnects. Opening the camera in the myQ app at the same time
-can interrupt playback. Live video has no audio. Cloud recordings cannot be
-retrieved through the integration.
+can interrupt playback. Cloud recordings cannot be retrieved through the integration.
 
 If playback fails, look for `TC camera live video unavailable` in the Home
 Assistant logs. Standalone camera playback and recovery after a network
 interruption still require device validation.
+
+## Live audio
+
+The default **Camera** entity plays video only. For sound, open the device
+page for your opener or standalone TC camera, expand the disabled entities
+and enable **Camera with audio**. Open that entity's WebRTC live view or add
+it to your dashboard. If the player is muted, select **Unmute**.
+
+Both entities share one camera session and the same snapshot. Audio is
+experimental and requires a TC camera with G.711 µ-law support and Home
+Assistant's go2rtc integration. HLS playback is video only.
+
+To speak through the camera, enable **Two-way audio** under **Settings → System
+→ Labs** in Home Assistant 2026.11 or later. Open **Camera with audio**,
+select **Start talking** and allow microphone access. In a browser, use HTTPS.
+See [Home Assistant's two-way audio guide](https://www.home-assistant.io/integrations/camera/#two-way-audio).
+
+The camera connection can use a relay. The integration sends microphone audio
+over that connection without additional encryption. To keep media on your
+network, enable [LAN-only camera video](#restrict-camera-video-to-the-lan).
 
 ## Video Keypad doorbell
 
@@ -50,7 +69,7 @@ after you close the dashboard.
 Under **Settings → Devices & services → MyQ → Configure**, enable **Require
 LAN-only camera video**. Home Assistant must be able to reach the private IPv4
 address the camera reports during authenticated signaling. The integration
-accepts video only from the selected address and UDP port. If that path is
+restricts video and audio to the camera's local address. If that path is
 unreachable, playback fails.
 
 The option is off by default. Changing it reloads the integration and closes
