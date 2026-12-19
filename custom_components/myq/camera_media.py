@@ -51,6 +51,7 @@ class CameraMedia:
         self._keypad = camera.is_video_keypad
         self._preview: KeypadPreview | None = None
         self._listeners: dict[bool, Callable[[], None]] = {}
+        self._detached: set[bool] = set()
         self._lifecycle = asyncio.Lock()
         self._capture_lock = asyncio.Lock()
         self._image: bytes | None = None
@@ -85,9 +86,14 @@ class CameraMedia:
             )
         return self._preview
 
+    def is_detached(self, *, audio: bool) -> bool:
+        """Return whether a view has been removed since its last attachment."""
+        return audio in self._detached
+
     async def attach(self, *, audio: bool, update: Callable[[], None]) -> None:
         """Restore the keypad preview once for all enabled views."""
         async with self._lifecycle:
+            self._detached.discard(audio)
             if not self._listeners and (preview := self.preview) is not None:
                 await preview.load()
                 self._preview_updated()
@@ -103,6 +109,7 @@ class CameraMedia:
 
     async def detach(self, *, audio: bool) -> None:
         """Close only the departing source until the last entity leaves."""
+        self._detached.add(audio)
         async with self._lifecycle:
             self._listeners.pop(audio, None)
             if self._listeners:
@@ -143,6 +150,8 @@ class CameraMedia:
     async def source_url(self, *, audio: bool) -> str | None:
         """Bind the local endpoint for the selected camera entity."""
         async with self._lifecycle:
+            if self.is_detached(audio=audio):
+                return None
             camera = self.camera
             if camera is None or camera.serial_prefix != "TC":
                 return None

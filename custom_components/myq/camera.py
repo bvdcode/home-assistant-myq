@@ -1,5 +1,6 @@
 """Snapshots and live video from attached and standalone MyQ cameras."""
 
+import asyncio
 import logging
 
 from homeassistant.components import camera as ha_camera
@@ -55,6 +56,7 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
         Camera.__init__(self)
         self._media = media
         self._audio = audio
+        self._pending_starts: set[asyncio.Task[Stream | None]] = set()
         device = media.device
         self._attr_translation_key = "camera_with_audio" if audio else "camera"
         self._attr_unique_id = f"{device.serial_number}_{self._attr_translation_key}"
@@ -74,7 +76,10 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
     async def async_added_to_hass(self) -> None:
         """Subscribe to updates for this view."""
         await super().async_added_to_hass()
+        reattaching = self._media.is_detached(audio=self._audio)
         await self._media.attach(audio=self._audio, update=self.async_write_ha_state)
+        if reattaching:
+            await self.async_refresh_providers(write_state=False)
 
     @property
     def model(self) -> str | None:
@@ -117,7 +122,27 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
         return await self._media.image()
 
     async def async_create_stream(self) -> Stream | None:
-        """Prepare the shared TC session without blocking other cameras during preload."""
+        """Let this view cancel its startup without cancelling the caller's preload loop."""
+        if self._media.is_detached(audio=self._audio):
+            return None
+        start = asyncio.create_task(self._start_stream())
+        self._pending_starts.add(start)
+        try:
+            stream = await start
+            return None if self._media.is_detached(audio=self._audio) else stream
+        except asyncio.CancelledError:
+            caller = asyncio.current_task()
+            if (
+                caller is None
+                or caller.cancelling()
+                or not self._media.is_detached(audio=self._audio)
+            ):
+                raise
+            return None
+        finally:
+            self._pending_starts.discard(start)
+
+    async def _start_stream(self) -> Stream | None:
         try:
             stream = await super().async_create_stream()
             if stream is None or self._media.live is None:
@@ -150,9 +175,14 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
 
     async def async_will_remove_from_hass(self) -> None:
         """Stop this view without interrupting other viewers of the same camera."""
+        for start in self._pending_starts:
+            if not start.cancelling():
+                start.cancel()
         try:
             await self._media.detach(audio=self._audio)
         finally:
+            if self._pending_starts:
+                await asyncio.gather(*self._pending_starts, return_exceptions=True)
             if self.stream is not None:
                 self.stream.dynamic_stream_settings = DynamicStreamSettings()
                 await self.stream.stop()

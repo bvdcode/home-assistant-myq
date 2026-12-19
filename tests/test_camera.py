@@ -104,24 +104,50 @@ async def test_live_stream_is_available_only_for_tc_camera() -> None:
     assert await other_entity.stream_source() is None
 
 
-async def test_live_stream_starts_fresh_after_entity_is_re_added() -> None:
-    entity, _ = _entity(DOOR)
-    with patch("custom_components.myq.camera_media.TendLiveStream") as stream_class:
-        live = stream_class.return_value
-        live.source_url = AsyncMock(return_value="http://127.0.0.1:1234/test.h264")
-        live.close = AsyncMock()
-        assert await entity.stream_source() == "http://127.0.0.1:1234/test.h264"
-        ha_stream = MagicMock(stop=AsyncMock())
-
-        # Home Assistant removes and re-adds the same entity object when its entity_id changes.
-        with patch.object(entity, "stream", ha_stream):
-            await entity.async_will_remove_from_hass()
-            assert entity.stream is None
-        ha_stream.stop.assert_awaited_once()
-        live.close.assert_awaited_once()
-
-        assert await entity.stream_source() == "http://127.0.0.1:1234/test.h264"
-    assert stream_class.call_count == 2
+async def test_live_stream_starts_fresh_after_entity_is_re_added(
+    hass: HomeAssistant, socket_enabled: None
+) -> None:
+    del socket_enabled
+    assert await async_setup_component(hass, "camera", {})
+    provider = MagicMock(spec=CameraWebRTCProvider)
+    provider.async_is_supported.return_value = True
+    async_register_webrtc_provider(hass, provider)
+    entry = _add_entry(hass)
+    client = MagicMock()
+    client.async_read_opener_setting = AsyncMock(return_value=None)
+    client.async_get_devices = AsyncMock(return_value=MyQDevices((DOOR,)))
+    registry = er.async_get(hass)
+    with patch("custom_components.myq.MyQClient", return_value=client):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        try:
+            camera_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera")
+            assert camera_id is not None
+            camera = get_camera_from_entity_id(hass, camera_id)
+            assert isinstance(camera, MyQCameraEntity)
+            first = await camera.stream_source()
+            assert first and first.startswith("http://127.0.0.1:")
+            previous = camera._media.live
+            assert previous is not None
+            stream = MagicMock(stop=AsyncMock())
+            camera.stream = stream
+            provider.async_is_supported.reset_mock()
+            with patch.object(previous, "close", wraps=previous.close) as close:
+                registry.async_update_entity(camera_id, new_entity_id="camera.renamed")
+                await hass.async_block_till_done()
+                close.assert_awaited_once()
+            stream.stop.assert_awaited_once()
+            renamed = get_camera_from_entity_id(hass, "camera.renamed")
+            assert renamed is camera
+            assert renamed.stream is None
+            assert StreamType.WEB_RTC in camera.camera_capabilities.frontend_stream_types
+            second = await camera.stream_source()
+            assert second and second != first
+            provider.async_is_supported.assert_called_once_with(second)
+            client.async_access_token.assert_not_called()
+        finally:
+            assert await hass.config_entries.async_unload(entry.entry_id)
+            await hass.async_block_till_done()
 
 
 async def test_removing_preloaded_stream_stops_worker_without_changing_preferences(
