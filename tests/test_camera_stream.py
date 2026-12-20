@@ -7,7 +7,7 @@ from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from aiohttp import ClientResponse, ClientSession
+from aiohttp import ClientResponse, ClientSession, web
 from homeassistant.components.camera import Camera
 from homeassistant.components.camera.prefs import DynamicStreamSettings
 from homeassistant.core import HomeAssistant
@@ -131,8 +131,12 @@ async def test_keypad_viewers_share_video_previews_and_diagnostics(
         second.close()
 
 
+@pytest.mark.parametrize("order", ["rtsp-only", "http-first", "rtsp-first"])
 async def test_rtsp_retry_during_keypad_startup_sends_one_wakeup(
-    entity: MyQCameraEntity, coordinator: MagicMock, open_session: AsyncMock
+    entity: MyQCameraEntity,
+    coordinator: MagicMock,
+    open_session: AsyncMock,
+    order: str,
 ) -> None:
     powered = _PendingResponse(POWERED)
     session = _keypad_session(coordinator, FakeResponse("", body="{}"), powered)
@@ -141,14 +145,40 @@ async def test_rtsp_retry_during_keypad_startup_sends_one_wakeup(
     assert url is not None and not session.calls
     live = entity._media.live
     assert live is not None
-    async with asyncio.timeout(3), RtspViewers() as clients:
+    joined, left = asyncio.Event(), asyncio.Event()
+    play = live._http._play
+
+    async def watch_video(request: web.Request) -> web.StreamResponse:
+        joined.set()
+        try:
+            return await play(request)
+        finally:
+            left.set()
+
+    async with asyncio.timeout(3), RtspViewers() as clients, ClientSession() as http:
         first = asyncio.create_task(clients.play(url))
         await powered.entered.wait()
+        video = None
+        if order != "rtsp-only":
+            live._http._play = watch_video
+            video_url = await entity.stream_source()
+            assert video_url is not None
+            video = asyncio.create_task(http.get(video_url))
+            await joined.wait()
+            if order == "http-first":
+                video.cancel()
+                await left.wait()
         first.cancel()
         with pytest.raises(asyncio.CancelledError):
             await first
         await clients.aclose()
         await asyncio.gather(*live._rtsp._clients)
+        if video is not None:
+            if order == "rtsp-first":
+                video.cancel()
+                await left.wait()
+            with pytest.raises(asyncio.CancelledError):
+                await video
         assert [call.method for call in session.calls] == ["POST", "GET"]
         assert "/do/wakeup?" in session.calls[0].url
         open_session.assert_not_awaited()
