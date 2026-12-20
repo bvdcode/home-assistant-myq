@@ -32,6 +32,27 @@ from tests.tend import IDR, PFRAME, PPS, SPS
 from .http import FakeResponse, FakeSession
 
 KEYPAD = MyQCamera("TC-0007-20000001", True, "vkp-camera")
+POWERED = '{"id":"20000001","alias":"account:camera","status":{"pwr":{"sleepMode":"FP"}}}'
+
+
+class _PendingResponse(FakeResponse):
+    def __init__(self, body: str) -> None:
+        super().__init__("", body=body)
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def read(self) -> bytes:
+        self.entered.set()
+        await self.release.wait()
+        return await super().read()
+
+
+def _keypad_session(coordinator: MagicMock, *responses: FakeResponse) -> FakeSession:
+    session = FakeSession(request_responses=list(responses))
+    auth = MagicMock(spec=MyQAuth)
+    auth.async_access_token = AsyncMock(return_value="synthetic-token")
+    coordinator.client = MyQClient(cast(ClientSession, session), auth)
+    return session
 
 
 @pytest.fixture
@@ -113,21 +134,8 @@ async def test_keypad_viewers_share_video_previews_and_diagnostics(
 async def test_rtsp_retry_during_keypad_startup_sends_one_wakeup(
     entity: MyQCameraEntity, coordinator: MagicMock, open_session: AsyncMock
 ) -> None:
-    entered, release = asyncio.Event(), asyncio.Event()
-
-    class PowerStatus(FakeResponse):
-        async def read(self) -> bytes:
-            entered.set()
-            await release.wait()
-            return await super().read()
-
-    powered = PowerStatus(
-        "", body='{"id":"20000001","alias":"account:camera","status":{"pwr":{"sleepMode":"FP"}}}'
-    )
-    session = FakeSession(request_responses=[FakeResponse("", body="{}"), powered] * 2)
-    auth = MagicMock(spec=MyQAuth)
-    auth.async_access_token = AsyncMock(return_value="synthetic-token")
-    coordinator.client = MyQClient(cast(ClientSession, session), auth)
+    powered = _PendingResponse(POWERED)
+    session = _keypad_session(coordinator, FakeResponse("", body="{}"), powered)
     view = MyQCameraEntity(entity._media, audio=True)
     url = await view.stream_source()
     assert url is not None and not session.calls
@@ -135,7 +143,7 @@ async def test_rtsp_retry_during_keypad_startup_sends_one_wakeup(
     assert live is not None
     async with asyncio.timeout(3), RtspViewers() as clients:
         first = asyncio.create_task(clients.play(url))
-        await entered.wait()
+        await powered.entered.wait()
         first.cancel()
         with pytest.raises(asyncio.CancelledError):
             await first
@@ -144,10 +152,52 @@ async def test_rtsp_retry_during_keypad_startup_sends_one_wakeup(
         assert [call.method for call in session.calls] == ["POST", "GET"]
         assert "/do/wakeup?" in session.calls[0].url
         open_session.assert_not_awaited()
-        release.set()
+        powered.release.set()
         assert (await clients.play(url)).status == 200
         assert [call.method for call in session.calls] == ["POST", "GET"]
         open_session.assert_awaited_once()
+
+
+async def test_disabling_only_active_view_stops_keypad_recovery(
+    entity: MyQCameraEntity, coordinator: MagicMock, open_session: AsyncMock
+) -> None:
+    waking = _PendingResponse("{}")
+    session = _keypad_session(
+        coordinator,
+        FakeResponse("", body="{}"),
+        FakeResponse("", body=POWERED),
+        waking,
+        FakeResponse("", body=POWERED),
+    )
+    view = MyQCameraEntity(entity._media, audio=True)
+    await entity.async_added_to_hass()
+    await view.async_added_to_hass()
+    url = await view.stream_source()
+    live = entity._media.live
+    assert url and live is not None
+    async with asyncio.timeout(3), RtspViewers() as clients:
+        first = await clients.play(url)
+        previous = open_session.return_value
+        previous.ended = True
+        live._on_frame(b"")
+        await waking.entered.wait()
+        assert await first.reader.read() == b""
+        open_session.return_value = MagicMock(ended=False, close=AsyncMock())
+        view.stream = MagicMock(dynamic_stream_settings=DynamicStreamSettings(), stop=AsyncMock())
+        view.stream.outputs.return_value = {}
+        retry = asyncio.Event()
+        previous.close.side_effect = retry.set
+        playback = asyncio.create_task(view.async_create_stream())
+        await retry.wait()
+        opening = live._opening
+        assert opening is not None
+        await view.async_will_remove_from_hass()
+        assert await playback is None
+        waking.release.set()
+        await asyncio.wait((opening.task,))
+        assert [call.method for call in session.calls] == ["POST", "GET", "POST"]
+        open_session.assert_awaited_once()
+        assert await entity.stream_source()
 
 
 async def test_ha_playback_waits_for_wake_before_opening_http_source(
@@ -180,19 +230,12 @@ async def test_ha_playback_waits_for_wake_before_opening_http_source(
 async def test_concurrent_viewers_share_failed_wake_and_retry_only_after_delay(
     entity: MyQCameraEntity, coordinator: MagicMock, open_session: AsyncMock
 ) -> None:
-    session = FakeSession(
-        request_responses=[
-            FakeResponse("", status=503, body="unavailable"),
-            FakeResponse("", body="{}"),
-            FakeResponse(
-                "",
-                body='{"id":"20000001","alias":"account:camera","status":{"pwr":{"sleepMode":"FP"}}}',
-            ),
-        ]
+    session = _keypad_session(
+        coordinator,
+        FakeResponse("", status=503, body="unavailable"),
+        FakeResponse("", body="{}"),
+        FakeResponse("", body=POWERED),
     )
-    auth = MagicMock(spec=MyQAuth)
-    auth.async_access_token = AsyncMock(return_value="synthetic-token")
-    coordinator.client = MyQClient(cast(ClientSession, session), auth)
     await entity.stream_source()
     stream = entity._media.live
     assert stream is not None
