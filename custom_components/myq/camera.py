@@ -119,7 +119,8 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
     ) -> bytes | None:
         """Capture one JPEG, sharing the result with concurrent callers."""
         del width, height
-        return await self._media.image()
+        image = await self._media.image(audio=self._audio)
+        return None if self._media.is_detached(audio=self._audio) else image
 
     async def async_create_stream(self) -> Stream | None:
         """Let this view cancel its startup without cancelling the caller's preload loop."""

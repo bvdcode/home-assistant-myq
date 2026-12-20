@@ -127,14 +127,16 @@ class CameraMedia:
                     finally:
                         self._preview = None
 
-    async def image(self) -> bytes | None:
+    async def image(self, *, audio: bool) -> bytes | None:
         """Capture at most one JPEG per interval across both views."""
         camera = self.camera
-        if camera is None:
+        if camera is None or self.is_detached(audio=audio):
             return None
         if (preview := self.preview) is not None:
             return await preview.image()
         async with self._capture_lock:
+            if self.is_detached(audio=audio):
+                return None
             if (
                 self._image is not None
                 and time.monotonic() - self._captured_at < SNAPSHOT_FRAME_INTERVAL

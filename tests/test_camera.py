@@ -256,6 +256,40 @@ async def test_concurrent_snapshot_requests_share_one_capture() -> None:
     coordinator.client.async_get_camera_image.assert_awaited_once()
 
 
+@pytest.mark.parametrize("audio", [False, True])
+async def test_removed_view_stops_returning_images_during_shared_capture(audio: bool) -> None:
+    video, coordinator = _entity(DOOR)
+    sound = MyQCameraEntity(video._media, audio=True)
+    leaving, remaining = (sound, video) if audio else (video, sound)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def capture(camera: MyQCamera) -> bytes:
+        entered.set()
+        await release.wait()
+        return IMAGE
+
+    coordinator.client.async_get_camera_image.side_effect = capture
+    for view in (leaving, remaining):
+        await view.async_added_to_hass()
+    image_callback = leaving.async_camera_image
+    try:
+        with patch("custom_components.myq.camera_media.SNAPSHOT_FRAME_INTERVAL", 0):
+            async with asyncio.timeout(2), asyncio.TaskGroup() as group:
+                pending = group.create_task(image_callback())
+                await entered.wait()
+                queued = group.create_task(image_callback())
+                await asyncio.sleep(0)
+                await leaving.async_will_remove_from_hass()
+                release.set()
+            assert pending.result() is None
+            assert queued.result() is None
+            assert await image_callback() is None
+        assert await remaining.async_camera_image() == IMAGE
+        coordinator.client.async_get_camera_image.assert_awaited_once()
+    finally:
+        await remaining.async_will_remove_from_hass()
+
+
 async def test_snapshot_viewers_share_one_capture_per_frame_interval() -> None:
     entity, coordinator = _entity(DOOR)
     with patch("custom_components.myq.camera_media.time.monotonic", return_value=100) as clock:
@@ -678,6 +712,7 @@ async def test_keypad_views_share_one_wake_and_preview_until_the_last_entity_lea
                 assert video.extra_state_attributes == audio.extra_state_attributes
                 client.async_get_camera_image.assert_not_called()
                 await audio.async_remove()
+                assert await audio.async_camera_image() is None
                 session.audio.unsubscribe.assert_called_once()
                 session.close.assert_not_awaited()
                 delta = b"\0\0\1\x61p"
