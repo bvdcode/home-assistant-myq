@@ -33,6 +33,10 @@ Both entities share one camera session and the same snapshot. Audio is
 experimental and requires a TC camera with G.711 µ-law support and Home
 Assistant's go2rtc integration. HLS playback is video only.
 
+For sound and two-way audio, keep the original orientation of **Camera with
+audio** in Home Assistant. Rotating, flipping or mirroring the image routes
+the stream through FFmpeg, which receives only video from this source.
+
 To speak through the camera, enable **Two-way audio** under **Settings → System
 → Labs** in Home Assistant 2026.11 or later. Open **Camera with audio**,
 select **Start talking** and allow microphone access. In a browser, use HTTPS.
