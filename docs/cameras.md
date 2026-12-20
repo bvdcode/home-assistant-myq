@@ -29,6 +29,10 @@ page for your opener or standalone TC camera, expand the disabled entities
 and enable **Camera with audio**. Open that entity's WebRTC live view or add
 it to your dashboard. If the player is muted, select **Unmute**.
 
+If you use [Frigate](frigate.md), open the original **Camera** in WebRTC
+once after enabling audio. This refreshes the go2rtc stream Frigate uses.
+**Camera with audio** registers a separate stream.
+
 Both entities share one camera session and the same snapshot. Audio is
 experimental and requires a TC camera with G.711 µ-law support and Home
 Assistant's go2rtc integration. HLS playback is video only.

@@ -48,7 +48,9 @@ Apply the configuration and open **garage** in Frigate. Once video plays,
 configure the forwarder to start after reboot and keep the Frigate container's
 IP address fixed so the access rule continues to match.
 
-After Home Assistant restarts, if Frigate cannot find the RTSP stream, open
-the camera’s live view in Home Assistant using WebRTC. In Home Assistant
-2026.7.4, opening that view registers the named stream with go2rtc. Then check
-that video has resumed in Frigate.
+After a Home Assistant restart or a MyQ reload, the camera's local URL can
+change. Enabling **Camera with audio** triggers a reload. Open the original
+**Camera** live view in Home Assistant using WebRTC, then check that video
+has resumed in Frigate. In Home Assistant 2026.7.4, this updates the go2rtc
+source for `myq_<opener-serial>_camera`. Opening **Camera with audio**
+updates a different stream.
