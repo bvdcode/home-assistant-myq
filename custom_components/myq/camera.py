@@ -12,6 +12,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util.async_ import create_eager_task
 
 from ._vendor.tendcam import TendStreamError
 from .camera_media import SNAPSHOT_FRAME_INTERVAL, CameraMedia
@@ -176,6 +177,18 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
 
     async def async_will_remove_from_hass(self) -> None:
         """Stop this view without interrupting other viewers of the same camera."""
+        cleanup = create_eager_task(self._remove_view())
+        cancellation = None
+        while not cleanup.done():
+            try:
+                await asyncio.wait((cleanup,))
+            except asyncio.CancelledError as error:
+                cancellation = error
+        cleanup.result()
+        if cancellation is not None:
+            raise cancellation
+
+    async def _remove_view(self) -> None:
         for start in self._pending_starts:
             if not start.cancelling():
                 start.cancel()

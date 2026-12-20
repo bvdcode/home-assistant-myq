@@ -149,3 +149,41 @@ async def test_caller_cancellation_propagates_during_view_removal(media: CameraM
         release.set()
         await removal
     assert playback.cancelled()
+
+
+@pytest.mark.parametrize("audio", [False, True])
+async def test_cancelled_removal_waiting_for_sibling_closes_last_source(
+    media: CameraMedia, audio: bool
+) -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def pause_close(**kwargs: object) -> None:
+        started.set()
+        await release.wait()
+
+    first = MyQCameraEntity(media, audio=audio)
+    last = MyQCameraEntity(media, audio=not audio)
+    for view in (first, last):
+        await view.async_added_to_hass()
+    with patch("custom_components.myq.camera_media.TendLiveStream") as factory:
+        live = factory.return_value
+        live.close_source = AsyncMock(side_effect=pause_close)
+        live.close = AsyncMock()
+        live.source_url = AsyncMock(return_value="http://127.0.0.1/view")
+        assert await media.source_url(audio=False)
+    async with asyncio.timeout(2), asyncio.TaskGroup() as group:
+        group.create_task(first.async_will_remove_from_hass())
+        await started.wait()
+        removal = group.create_task(last.async_will_remove_from_hass())
+        await asyncio.sleep(0)
+        assert media.is_detached(audio=not audio)
+        removal.cancel()
+        await asyncio.sleep(0)
+        assert not removal.done()
+        removal.cancel()
+        release.set()
+    assert removal.cancelled()
+    live.close_source.assert_awaited_once_with(audio=audio)
+    live.close.assert_awaited_once()
+    assert media.live is None
+    assert not media._listeners
