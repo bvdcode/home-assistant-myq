@@ -10,11 +10,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from aiohttp import ClientSession
 from homeassistant.components.camera.helper import get_camera_from_entity_id
+from homeassistant.components.camera.prefs import DynamicStreamSettings
+from homeassistant.components.stream import HLS_PROVIDER
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.myq._vendor.myqcloud import MyQCamera, MyQDevices
+from custom_components.myq.camera import MyQCameraEntity
 from custom_components.myq.const import DOMAIN
 from custom_components.myq.keypad_preview import KeypadPreview
 from custom_components.myq.runtime import MyQRuntimeData
@@ -150,3 +153,44 @@ async def test_replacing_active_attached_camera_retires_both_sources(
     finally:
         assert await hass.config_entries.async_unload(entry.entry_id)
         await hass.async_block_till_done()
+
+
+async def test_replacing_preloaded_attached_camera_restarts_preload(
+    hass: HomeAssistant, client: MagicMock
+) -> None:
+    entry = _add_entry(hass)
+    registry = er.async_get(hass)
+    client.async_get_devices = AsyncMock(return_value=MyQDevices((DOOR,)))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    camera_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera")
+    assert camera_id is not None
+    camera = get_camera_from_entity_id(hass, camera_id)
+    camera.stream = MagicMock(
+        dynamic_stream_settings=DynamicStreamSettings(preload_stream=True),
+        outputs=MagicMock(return_value={}),
+        stop=AsyncMock(),
+    )
+    replacement_stream = MagicMock(
+        hass=hass,
+        dynamic_stream_settings=DynamicStreamSettings(),
+        add_provider=MagicMock(),
+        start=AsyncMock(),
+        stop=AsyncMock(),
+    )
+
+    async def start_stream(entity: MyQCameraEntity) -> MagicMock:
+        entity.stream = replacement_stream
+        return replacement_stream
+
+    keypad = MyQCamera("TC-0007-20000002", True, "vkp-camera")
+    client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=keypad),))
+    with patch.object(MyQCameraEntity, "_start_stream", start_stream):
+        await cast(MyQRuntimeData, entry.runtime_data).coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+    replacement_stream.add_provider.assert_called_once_with(HLS_PROVIDER)
+    replacement_stream.start.assert_awaited_once()
+    assert replacement_stream.dynamic_stream_settings.preload_stream is True
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()

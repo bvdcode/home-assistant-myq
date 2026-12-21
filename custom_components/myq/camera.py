@@ -7,7 +7,7 @@ from collections.abc import Callable
 from homeassistant.components import camera as ha_camera
 from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.camera.prefs import DynamicStreamSettings
-from homeassistant.components.stream import Stream
+from homeassistant.components.stream import HLS_PROVIDER, Stream
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -46,7 +46,11 @@ async def async_setup_entry(
 
 
 def _attached_views(
-    entry: MyQConfigEntry, door: GarageDoor, add_entities: AddConfigEntryEntitiesCallback
+    entry: MyQConfigEntry,
+    door: GarageDoor,
+    add_entities: AddConfigEntryEntitiesCallback,
+    *,
+    preload: tuple[bool, ...] = (),
 ) -> list[MyQCameraEntity]:
     """Retire both views together when the opener reports a different physical camera."""
     assert door.camera is not None
@@ -55,13 +59,14 @@ def _attached_views(
     replacing = False
 
     async def replace_camera(current: GarageDoor) -> None:
+        preload = tuple(view.is_preloading for view in views)
         await asyncio.gather(*(view.async_remove() for view in views if view.hass is not None))
         if entry.state is not ConfigEntryState.LOADED:
             return
         latest = coordinator.data.get(door.serial_number)
         if latest is not None and latest.camera is not None:
             current = latest
-        add_entities(_attached_views(entry, current, add_entities))
+        add_entities(_attached_views(entry, current, add_entities, preload=preload))
 
     @callback
     def check_attachment() -> None:
@@ -73,16 +78,36 @@ def _attached_views(
             replacing = True
             entry.async_create_task(coordinator.hass, replace_camera(current))
 
-    views = _camera_views(CameraMedia(coordinator, door.camera, door=door), check_attachment)
+    views = _camera_views(
+        CameraMedia(coordinator, door.camera, door=door),
+        check_attachment,
+        preload=preload,
+    )
     return views
 
 
 def _camera_views(
-    media: CameraMedia, check_attachment: Callable[[], None] | None = None
+    media: CameraMedia,
+    check_attachment: Callable[[], None] | None = None,
+    *,
+    preload: tuple[bool, ...] = (),
 ) -> list[MyQCameraEntity]:
-    views = [MyQCameraEntity(media, check_attachment=check_attachment)]
+    views = [
+        MyQCameraEntity(
+            media,
+            check_attachment=check_attachment,
+            restore_preload=bool(preload[0]) if preload else False,
+        )
+    ]
     if media.supports_stream:
-        views.append(MyQCameraEntity(media, audio=True, check_attachment=check_attachment))
+        views.append(
+            MyQCameraEntity(
+                media,
+                audio=True,
+                check_attachment=check_attachment,
+                restore_preload=bool(preload[1]) if len(preload) > 1 else False,
+            )
+        )
     return views
 
 
@@ -98,12 +123,14 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
         *,
         audio: bool = False,
         check_attachment: Callable[[], None] | None = None,
+        restore_preload: bool = False,
     ) -> None:
         super().__init__(media.coordinator)
         Camera.__init__(self)
         self._media = media
         self._check_attachment = check_attachment
         self._audio = audio
+        self._restore_preload = restore_preload
         self._pending_starts: set[asyncio.Task[Stream | None]] = set()
         self._startup = StreamStartup()
         device = media.device
@@ -129,6 +156,22 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
         await self._media.attach(audio=self._audio, update=self.async_write_ha_state)
         if reattaching:
             await self.async_refresh_providers(write_state=False)
+        if self._restore_preload:
+            await self._preload_stream()
+
+    async def _preload_stream(self) -> None:
+        """Restart a preloaded stream after replacing the camera entity."""
+        stream = await self.async_create_stream()
+        if stream is None:
+            return
+        stream.dynamic_stream_settings.preload_stream = True
+        stream.add_provider(HLS_PROVIDER)
+        await stream.start()
+
+    @property
+    def is_preloading(self) -> bool:
+        """Return whether this view currently keeps a stream preloaded."""
+        return self.stream is not None and self.stream.dynamic_stream_settings.preload_stream
 
     @property
     def model(self) -> str | None:
