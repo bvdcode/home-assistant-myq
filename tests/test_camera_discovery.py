@@ -237,13 +237,15 @@ async def test_preload_survives_missing_attached_camera(
     ]
     created_streams: list[MagicMock] = []
 
-    async def start_stream(entity: MyQCameraEntity) -> MagicMock:
+    async def start_stream(entity: MyQCameraEntity) -> MagicMock | None:
+        if not entity.available:
+            return None
         stream = replacement_streams.pop(0)
         created_streams.append(stream)
         entity.stream = stream
         return stream
 
-    first_keypad = MyQCamera("TC-0007-20000002", True, "vkp-camera")
+    first_keypad = MyQCamera("TC-0007-20000002", False, "vkp-camera")
     client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=first_keypad),))
     with patch.object(MyQCameraEntity, "_start_stream", start_stream):
         runtime = cast(MyQRuntimeData, entry.runtime_data)
@@ -257,11 +259,11 @@ async def test_preload_survives_missing_attached_camera(
         await runtime.coordinator.async_refresh()
         await hass.async_block_till_done()
 
-    assert len(created_streams) == 2
+    assert len(created_streams) == 1
     for stream in created_streams:
         stream.add_provider.assert_called_once_with(HLS_PROVIDER)
         stream.start.assert_awaited_once()
-    assert replacement_streams == []
+    assert len(replacement_streams) == 1
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
 

@@ -151,6 +151,24 @@ async def test_caller_cancellation_propagates_during_view_removal(media: CameraM
     assert playback.cancelled()
 
 
+async def test_removal_releases_stream_update_callback(media: CameraMedia) -> None:
+    view = MyQCameraEntity(media)
+    stream = MagicMock(
+        dynamic_stream_settings=DynamicStreamSettings(),
+        outputs=MagicMock(return_value={}),
+        set_update_callback=MagicMock(),
+        stop=AsyncMock(),
+    )
+    stream.set_update_callback(view._handle_stream_update)
+    view.stream = stream
+
+    await view.async_will_remove_from_hass()
+
+    assert stream.set_update_callback.call_count == 2
+    callback = stream.set_update_callback.call_args_list[-1].args[0]
+    assert getattr(callback, "__self__", None) is not view
+
+
 @pytest.mark.parametrize("audio", [False, True])
 async def test_cancelled_removal_waiting_for_sibling_closes_last_source(
     media: CameraMedia, audio: bool

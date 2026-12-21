@@ -188,7 +188,9 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
     @property
     def is_preloading(self) -> bool:
         """Return whether this view currently keeps a stream preloaded."""
-        return self.stream is not None and self.stream.dynamic_stream_settings.preload_stream
+        return self._restore_preload or (
+            self.stream is not None and self.stream.dynamic_stream_settings.preload_stream
+        )
 
     @property
     def model(self) -> str | None:
@@ -326,9 +328,11 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
             if self._pending_starts:
                 await asyncio.gather(*self._pending_starts, return_exceptions=True)
             if self.stream is not None:
-                self.stream.dynamic_stream_settings = DynamicStreamSettings()
-                for output in self.stream.outputs().values():
+                stream = self.stream
+                stream.set_update_callback(lambda: None)
+                stream.dynamic_stream_settings = DynamicStreamSettings()
+                for output in stream.outputs().values():
                     output.cleanup()
-                await self.stream.stop()
+                await stream.stop()
                 self.stream = None
             await super().async_will_remove_from_hass()
