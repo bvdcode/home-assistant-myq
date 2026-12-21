@@ -42,7 +42,7 @@ async def test_live_keyframes_sample_decoder_and_flush_latest_after_stream_ends(
         assert spawn.await_count == 3
         process.communicate.assert_awaited_with(b"frame-59")
         assert preview.captured_at is not None
-        assert preview._conversion_timer is None
+        assert preview._conversion is None
         await preview.close()
         assert spawn.await_count == 3
 
@@ -101,11 +101,11 @@ async def test_removal_flushes_latest_frame_and_cancels_delayed_conversion(
         preview.received(b"first")
         await hass.async_block_till_done()
         preview.received(b"last")
-        timer = preview._conversion_timer
-        assert timer is not None
+        timer = preview._conversion
+        assert isinstance(timer, asyncio.TimerHandle)
         await preview.close()
         assert timer.cancelled()
-        assert preview._conversion_timer is None
+        assert preview._conversion is None
         decode.assert_awaited_with(b"last")
         restored = KeypadPreview(hass, "TC-0007-20000001")
         await restored.load()
