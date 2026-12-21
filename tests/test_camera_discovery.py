@@ -491,3 +491,126 @@ async def test_attached_camera_discovery_survives_disabled_views(
     assert audio.model == restored_camera.device_model
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("reload_in_gap", [False, True])
+async def test_attached_camera_listener_survives_temporary_disappearance(
+    hass: HomeAssistant, client: MagicMock, reload_in_gap: bool
+) -> None:
+    entry = _add_entry(hass)
+    registry = er.async_get(hass)
+    client.async_get_devices = AsyncMock(return_value=MyQDevices((DOOR,)))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    video_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera")
+    assert video_id is not None
+    for entity in registry.entities.get_entries_for_config_entry_id(entry.entry_id):
+        if entity.entity_id != video_id:
+            registry.async_update_entity(
+                entity.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+            )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    runtime = cast(MyQRuntimeData, entry.runtime_data)
+
+    client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=None),))
+    await runtime.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    if reload_in_gap:
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        runtime = cast(MyQRuntimeData, entry.runtime_data)
+    assert runtime.coordinator._listeners
+    renamed_id = "camera.renamed_camera"
+    registry.async_update_entity(video_id, new_entity_id=renamed_id)
+    await hass.async_block_till_done()
+    registry.async_update_entity(renamed_id, disabled_by=er.RegistryEntryDisabler.USER)
+    await hass.async_block_till_done()
+    assert not runtime.coordinator._listeners
+    registry.async_update_entity(renamed_id, disabled_by=None)
+    await hass.async_block_till_done()
+    assert runtime.coordinator._listeners
+
+    restored_camera = MyQCamera("TC-0007-20000003", True, "Video Keypad")
+    client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=restored_camera),))
+    await runtime.coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert get_camera_from_entity_id(hass, renamed_id).available
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_audio_view_keeps_discovery_when_snapshot_camera_replaces_video(
+    hass: HomeAssistant, client: MagicMock
+) -> None:
+    entry = _add_entry(hass)
+    registry = er.async_get(hass)
+    client.async_get_devices = AsyncMock(return_value=MyQDevices((DOOR,)))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    video_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera")
+    audio_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera_with_audio")
+    assert video_id and audio_id
+    for entity in registry.entities.get_entries_for_config_entry_id(entry.entry_id):
+        if entity.entity_id != audio_id:
+            registry.async_update_entity(
+                entity.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+            )
+    registry.async_update_entity(audio_id, disabled_by=None)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    runtime = cast(MyQRuntimeData, entry.runtime_data)
+
+    snapshot_camera = MyQCamera("GW-0007-20000002", True, "Snapshot camera")
+    client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=snapshot_camera),))
+    await runtime.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert runtime.coordinator._listeners
+
+    restored_camera = MyQCamera("TC-0007-20000003", True, "Video Keypad")
+    client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=restored_camera),))
+    await runtime.coordinator.async_refresh()
+    await hass.async_block_till_done()
+
+    assert get_camera_from_entity_id(hass, audio_id).available
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_replacement_uses_inventory_received_during_teardown(
+    hass: HomeAssistant, client: MagicMock
+) -> None:
+    entry = _add_entry(hass)
+    client.async_get_devices = AsyncMock(return_value=MyQDevices((DOOR,)))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    camera_id = er.async_get(hass).async_get_entity_id("camera", DOMAIN, "door-1_camera")
+    assert camera_id is not None
+    previous = get_camera_from_entity_id(hass, camera_id)
+    coordinator = cast(MyQRuntimeData, entry.runtime_data).coordinator
+    removing, resume = asyncio.Event(), asyncio.Event()
+    latest = MyQCamera("TC-0007-20000003", True, "Latest camera")
+    remove = previous.async_will_remove_from_hass
+
+    async def wait_then_remove() -> None:
+        removing.set()
+        await resume.wait()
+        await remove()
+
+    with patch.object(previous, "async_will_remove_from_hass", wait_then_remove):
+        try:
+            client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=None),))
+            await coordinator.async_refresh()
+            await asyncio.wait_for(removing.wait(), 2)
+            client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=latest),))
+            await coordinator.async_refresh()
+        finally:
+            resume.set()
+            await hass.async_block_till_done()
+
+    camera = get_camera_from_entity_id(hass, camera_id)
+    assert camera.available and camera.model == latest.device_model
+    assert client.async_get_devices.await_count == 3
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()

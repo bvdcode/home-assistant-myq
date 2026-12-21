@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
 
 from homeassistant.components import camera as ha_camera
 from homeassistant.components.camera import Camera, CameraEntityFeature
@@ -11,8 +12,9 @@ from homeassistant.components.camera.prefs import (
 )
 from homeassistant.components.stream import HLS_PROVIDER, Stream
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -28,6 +30,8 @@ from .entity import myq_device_info
 from .runtime import MyQConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
+_VIDEO = "camera"
+_AUDIO = "camera_with_audio"
 
 
 async def async_setup_entry(
@@ -36,97 +40,113 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Keep attached cameras on their doors and add standalone camera devices."""
-    del hass
     coordinator = entry.runtime_data.coordinator
+    registry = er.async_get(hass)
     entities: list[MyQCameraEntity] = []
     for door in coordinator.data.values():
-        if door.camera is not None:
-            entities.extend(_attached_views(entry, door, async_add_entities))
+        if door.camera is not None or registry.async_get_entity_id(
+            _VIDEO, DOMAIN, f"{door.serial_number}_{_VIDEO}"
+        ):
+            attachment = _AttachedCameraViews(entry, door, registry, async_add_entities)
+            entities.extend(attachment.views)
     for camera in coordinator.cameras.values():
         entities.extend(_camera_views(CameraMedia(coordinator, camera)))
     async_add_entities(entities)
 
 
-def _attached_views(
-    entry: MyQConfigEntry,
-    door: GarageDoor,
-    add_entities: AddConfigEntryEntitiesCallback,
-    *,
-    preload: tuple[bool, ...] = (),
-) -> list[MyQCameraEntity]:
-    """Retire both views together when the opener reports a different physical camera."""
-    assert door.camera is not None
-    coordinator = entry.runtime_data.coordinator
-    camera_serial: str | None = door.camera.serial_number
-    replacing = False
-    views: list[MyQCameraEntity] = []
-    pending_preload = (
-        bool(preload[0]) if preload else False,
-        bool(preload[1]) if len(preload) > 1 else False,
-    )
+class _AttachedCameraViews:
+    """Replace both views together and keep discovery tied to enabled registry entries."""
 
-    async def replace_camera() -> None:
-        nonlocal camera_serial, pending_preload, replacing, views
-        if views:
-            current_preload = tuple(view.is_preloading for view in views)
-            pending_preload = (
-                current_preload[0],
-                current_preload[1] if len(current_preload) > 1 else pending_preload[1],
+    def __init__(
+        self,
+        entry: MyQConfigEntry,
+        door: GarageDoor,
+        registry: er.EntityRegistry,
+        add_entities: AddConfigEntryEntitiesCallback,
+    ) -> None:
+        self._entry = entry
+        self._opener_serial = door.serial_number
+        self._coordinator = entry.runtime_data.coordinator
+        self._registry = registry
+        self._add_entities = add_entities
+        self._replacement: asyncio.Task[None] | None = None
+        self._stop_polling: Callable[[], None] | None = None
+        self._camera_serial = door.camera.serial_number if door.camera is not None else None
+        self.views = self._views_for(door)
+        entry.async_on_unload(self._coordinator.async_add_inventory_listener(self._check_camera))
+        entry.async_on_unload(self._unsubscribe_polling)
+        entry.async_on_unload(
+            self._coordinator.hass.bus.async_listen(
+                er.EVENT_ENTITY_REGISTRY_UPDATED, self._registry_updated
             )
-        try:
-            await asyncio.gather(*(view.async_remove() for view in views if view.hass is not None))
-            if entry.state is not ConfigEntryState.LOADED:
-                return
-            latest = coordinator.data.get(door.serial_number)
-            if latest is None or latest.camera is None:
-                camera_serial = None
-                views = []
-                return
-            camera_serial = latest.camera.serial_number
-            views = _camera_views(
-                CameraMedia(coordinator, latest.camera, door=latest), preload=pending_preload
-            )
-            add_entities(views)
-        finally:
-            replacing = False
+        )
+        self._sync_polling()
+
+    def _views_for(
+        self, door: GarageDoor | None, *, restore_preload: bool = False
+    ) -> list[MyQCameraEntity]:
+        if door is None or door.camera is None:
+            return []
+        return _camera_views(
+            CameraMedia(self._coordinator, door.camera, door=door), restore_preload=restore_preload
+        )
 
     @callback
-    def check_attachment() -> None:
-        nonlocal replacing
-        current = coordinator.data.get(door.serial_number)
-        current_serial = current.camera.serial_number if current and current.camera else None
-        if replacing or current_serial == camera_serial:
+    def _check_camera(self) -> None:
+        if self._entry.state is not ConfigEntryState.LOADED:
             return
-        replacing = True
-        entry.async_create_task(coordinator.hass, replace_camera())
-
-    views = _camera_views(
-        CameraMedia(coordinator, door.camera, door=door),
-        preload=preload,
-    )
-    entry.async_on_unload(coordinator.async_add_listener(check_attachment))
-    return views
-
-
-def _camera_views(
-    media: CameraMedia,
-    *,
-    preload: tuple[bool, ...] = (),
-) -> list[MyQCameraEntity]:
-    views = [
-        MyQCameraEntity(
-            media,
-            restore_preload=bool(preload[0]) if preload else False,
-        )
-    ]
-    if media.supports_stream:
-        views.append(
-            MyQCameraEntity(
-                media,
-                audio=True,
-                restore_preload=bool(preload[1]) if len(preload) > 1 else False,
+        if self._replacement is not None and not self._replacement.done():
+            return
+        door = self._coordinator.data.get(self._opener_serial)
+        serial = door.camera.serial_number if door and door.camera else None
+        if serial != self._camera_serial:
+            self._replacement = self._entry.async_create_task(
+                self._coordinator.hass, self._replace_camera(), "Replace MyQ camera"
             )
-        )
+
+    async def _replace_camera(self) -> None:
+        await asyncio.gather(*(view.async_remove() for view in self.views if view.hass is not None))
+        if self._entry.state is not ConfigEntryState.LOADED:
+            return
+        door = self._coordinator.data.get(self._opener_serial)
+        self._camera_serial = door.camera.serial_number if door and door.camera else None
+        self.views = self._views_for(door, restore_preload=True)
+        if self.views:
+            self._add_entities(self.views)
+
+    @callback
+    def _registry_updated(self, event: Event[er.EventEntityRegistryUpdatedData]) -> None:
+        if event.data["entity_id"].startswith(f"{_VIDEO}."):
+            self._sync_polling()
+
+    @callback
+    def _sync_polling(self) -> None:
+        for kind in (_VIDEO, _AUDIO):
+            entity_id = self._registry.async_get_entity_id(
+                _VIDEO, DOMAIN, f"{self._opener_serial}_{kind}"
+            )
+            if (
+                entity_id is not None
+                and (registered := self._registry.async_get(entity_id)) is not None
+                and registered.config_entry_id == self._entry.entry_id
+                and not registered.disabled
+            ):
+                if self._stop_polling is None:
+                    self._stop_polling = self._coordinator.async_add_listener(lambda: None)
+                return
+        self._unsubscribe_polling()
+
+    @callback
+    def _unsubscribe_polling(self) -> None:
+        if self._stop_polling is not None:
+            self._stop_polling()
+            self._stop_polling = None
+
+
+def _camera_views(media: CameraMedia, *, restore_preload: bool = False) -> list[MyQCameraEntity]:
+    views = [MyQCameraEntity(media, restore_preload=restore_preload)]
+    if media.supports_stream:
+        views.append(MyQCameraEntity(media, audio=True, restore_preload=restore_preload))
     return views
 
 
@@ -147,11 +167,11 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
         Camera.__init__(self)
         self._media = media
         self._audio = audio
-        self._restore_preload = restore_preload
+        self._restore_preload = restore_preload and media.supports_stream
         self._pending_starts: set[asyncio.Task[Stream | None]] = set()
         self._startup = StreamStartup()
         device = media.device
-        self._attr_translation_key = "camera_with_audio" if audio else "camera"
+        self._attr_translation_key = _AUDIO if audio else _VIDEO
         self._attr_unique_id = f"{device.serial_number}_{self._attr_translation_key}"
         self._attr_entity_registry_enabled_default = not audio
         self._attr_device_info = myq_device_info(
@@ -191,13 +211,6 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
         self._restore_preload = False
         stream.add_provider(HLS_PROVIDER)
         await stream.start()
-
-    @property
-    def is_preloading(self) -> bool:
-        """Return whether this view currently keeps a stream preloaded."""
-        return self._restore_preload or (
-            self.stream is not None and self.stream.dynamic_stream_settings.preload_stream
-        )
 
     @property
     def model(self) -> str | None:

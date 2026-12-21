@@ -57,6 +57,7 @@ class StreamStartup:
         return marker is None or segment.stream_id != marker[0] or segment.sequence > marker[1]
 
     def _watch(self, stream: Stream, output: StreamOutput, hls: StreamOutput | None) -> None:
+        initial_sequence = hls.last_sequence if hls is not None else None
         marker = None
         if hls is not None and (segment := hls.last_segment) is not None:
             marker = (segment.stream_id, segment.sequence)
@@ -74,13 +75,12 @@ class StreamStartup:
             preload = stream.dynamic_stream_settings.preload_stream
             if output.name == HLS_PROVIDER and preload:
                 return
-            sequence = hls.last_sequence if hls is not None else None
             if (
                 output.name == RECORDER_PROVIDER
                 and hls is not None
                 and current.get(HLS_PROVIDER) is hls
-                and sequence is not None
-                and hls.last_sequence <= sequence
+                and initial_sequence is not None
+                and hls.last_sequence <= initial_sequence
             ):
                 # HA waits on HLS for lookback before it reads the recorder. Keep the
                 # worker running while replacing the stalled buffer for preload.

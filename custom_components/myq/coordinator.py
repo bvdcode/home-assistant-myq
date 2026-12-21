@@ -1,5 +1,5 @@
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from time import monotonic
@@ -85,6 +85,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         self._door_push_events: dict[str, DoorPushEvent] = {}
         self._pushes_during_poll: set[str] | None = None
         self._push_available_doors: set[str] = set()
+        self._inventory_listeners: set[Callable[[], None]] = set()
 
         self.keypad_diagnostics = KeypadDiagnostics(
             hass,
@@ -104,6 +105,18 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         return SignalType(f"{self.name}_{serial}_call")
 
     @callback
+    def async_add_inventory_listener(
+        self, update_callback: Callable[[], None]
+    ) -> Callable[[], None]:
+        """Run a callback after an inventory refresh without starting polling."""
+        self._inventory_listeners.add(update_callback)
+
+        def remove_listener() -> None:
+            self._inventory_listeners.discard(update_callback)
+
+        return remove_listener
+
+    @callback
     def async_apply_push(self, event: PushEvent) -> None:
         """Route position updates and incoming calls independently."""
         if isinstance(event, DoorPushEvent):
@@ -116,8 +129,15 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
 
     async def async_shutdown(self) -> None:
         """Release keypad diagnostics and scheduled device updates."""
+        self._inventory_listeners.clear()
         await self.keypad_diagnostics.async_shutdown()
         await super().async_shutdown()
+
+    @callback
+    def _async_refresh_finished(self) -> None:
+        if self.last_update_success:
+            for update_callback in tuple(self._inventory_listeners):
+                self.hass.loop.call_soon(update_callback)
 
     @callback
     def async_schedule_command_updates(
