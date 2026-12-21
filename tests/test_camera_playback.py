@@ -11,7 +11,8 @@ from homeassistant.components.camera import Camera
 from homeassistant.components.camera.prefs import DynamicStreamSettings
 from homeassistant.components.stream import HLS_PROVIDER, Stream
 from homeassistant.components.stream.const import OUTPUT_STARTUP_TIMEOUT, RECORDER_PROVIDER
-from homeassistant.components.stream.core import PROVIDERS, STREAM_SETTINGS_NON_LL_HLS, StreamOutput
+from homeassistant.components.stream.core import STREAM_SETTINGS_NON_LL_HLS
+from homeassistant.components.stream.recorder import RecorderOutput
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
@@ -29,12 +30,6 @@ from tests.rtsp import RtspViewers
 from tests.tend import IDR, PPS, SPS, TEND_CONFIG
 
 TARGET = TendCameraTarget(destination="account:camera")
-
-
-class _RecorderOutput(StreamOutput):
-    @property
-    def name(self) -> str:
-        return RECORDER_PROVIDER
 
 
 def _audio_entity(model: str | None = None) -> MyQCameraEntity:
@@ -320,10 +315,7 @@ async def test_stalled_outputs_expire_without_shortening_recordings(
         DynamicStreamSettings(preload_stream=preload),
     )
     entity.stream = stream
-    with (
-        patch.object(entity, "async_write_ha_state"),
-        patch.dict(PROVIDERS, {RECORDER_PROVIDER: _RecorderOutput}),
-    ):
+    with patch.object(entity, "async_write_ha_state"):
         try:
             assert await entity.async_create_stream() is stream
             if live._opening is not None:
@@ -331,7 +323,8 @@ async def test_stalled_outputs_expire_without_shortening_recordings(
             if hls:
                 stream.add_provider(HLS_PROVIDER)
             if recording:
-                stream.add_provider(RECORDER_PROVIDER, timeout=OUTPUT_STARTUP_TIMEOUT)
+                recorder = stream.add_provider(RECORDER_PROVIDER, timeout=OUTPUT_STARTUP_TIMEOUT)
+                assert isinstance(recorder, RecorderOutput)
             stream._async_update_state(True)
             for _ in range(2):
                 live._on_frame(SPS + PPS + IDR)
