@@ -283,6 +283,15 @@ async def test_token_failure_preserves_the_cloud_error_category() -> None:
         await stream.close()
 
 
+async def test_stream_supplier_wraps_timeout_as_tend_source_error() -> None:
+    supply = AsyncMock(side_effect=TimeoutError)
+
+    with pytest.raises(TendSourceError, match=r"^TimeoutError$"):
+        await _stream_supplier(supply)()
+
+    supply.assert_awaited_once_with()
+
+
 @pytest.mark.parametrize(
     ("preload", "hls", "recording", "recovers"),
     [

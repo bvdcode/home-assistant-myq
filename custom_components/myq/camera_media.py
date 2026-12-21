@@ -27,7 +27,7 @@ def _stream_supplier[T](supply: Callable[[], Awaitable[T]]) -> Callable[[], Awai
     async def fetch() -> T:
         try:
             return await supply()
-        except (ClientError, MyQError) as error:
+        except (ClientError, MyQError, TimeoutError) as error:
             delay = error.retry_after if isinstance(error, MyQRateLimitError) else None
             raise TendSourceError(error, retry_after=delay) from None
 
