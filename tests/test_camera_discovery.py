@@ -268,6 +268,71 @@ async def test_preload_survives_missing_attached_camera(
     await hass.async_block_till_done()
 
 
+async def test_audio_preload_survives_snapshot_camera_replacement(
+    hass: HomeAssistant, client: MagicMock
+) -> None:
+    entry = _add_entry(hass)
+    registry = er.async_get(hass)
+    client.async_get_devices = AsyncMock(return_value=MyQDevices((DOOR,)))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    audio_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera_with_audio")
+    assert audio_id is not None
+    registry.async_update_entity(audio_id, disabled_by=None)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    video_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera")
+    assert video_id is not None
+    for entity_id in (video_id, audio_id):
+        settings = await get_dynamic_camera_stream_settings(hass, entity_id)
+        settings.preload_stream = True
+    video = get_camera_from_entity_id(hass, video_id)
+    audio = get_camera_from_entity_id(hass, audio_id)
+    for entity in (video, audio):
+        entity.stream = MagicMock(
+            dynamic_stream_settings=DynamicStreamSettings(preload_stream=True),
+            outputs=MagicMock(return_value={}),
+            stop=AsyncMock(),
+        )
+    replacement_streams = [
+        MagicMock(
+            hass=hass,
+            dynamic_stream_settings=DynamicStreamSettings(preload_stream=True),
+            add_provider=MagicMock(),
+            start=AsyncMock(),
+            stop=AsyncMock(),
+        )
+        for _ in range(2)
+    ]
+    created_streams: list[MagicMock] = []
+
+    async def start_stream(entity: MyQCameraEntity) -> MagicMock | None:
+        if not entity._media.supports_stream or not entity.available:
+            return None
+        stream = replacement_streams.pop(0)
+        created_streams.append(stream)
+        entity.stream = stream
+        return stream
+
+    snapshot = MyQCamera("GW-0007-20000002", True, "snapshot-camera")
+    client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=snapshot),))
+    with patch.object(MyQCameraEntity, "_start_stream", start_stream):
+        runtime = cast(MyQRuntimeData, entry.runtime_data)
+        await runtime.coordinator.async_refresh()
+        await hass.async_block_till_done()
+        restored = MyQCamera("TC-0007-20000003", True, "vkp-camera")
+        client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=restored),))
+        await runtime.coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+    assert len(created_streams) == 2
+    for stream in created_streams:
+        stream.add_provider.assert_called_once_with(HLS_PROVIDER)
+        stream.start.assert_awaited_once()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
 async def test_removing_attached_camera_closes_live_sources(
     hass: HomeAssistant, open_session: AsyncMock, client: MagicMock
 ) -> None:

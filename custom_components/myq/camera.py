@@ -60,12 +60,19 @@ def _attached_views(
     camera_serial: str | None = door.camera.serial_number
     replacing = False
     views: list[MyQCameraEntity] = []
-    pending_preload = preload
+    pending_preload = (
+        bool(preload[0]) if preload else False,
+        bool(preload[1]) if len(preload) > 1 else False,
+    )
 
     async def replace_camera() -> None:
         nonlocal camera_serial, pending_preload, replacing, views
         if views:
-            pending_preload = tuple(view.is_preloading for view in views)
+            current_preload = tuple(view.is_preloading for view in views)
+            pending_preload = (
+                current_preload[0],
+                current_preload[1] if len(current_preload) > 1 else pending_preload[1],
+            )
         try:
             await asyncio.gather(*(view.async_remove() for view in views if view.hass is not None))
             if entry.state is not ConfigEntryState.LOADED:
