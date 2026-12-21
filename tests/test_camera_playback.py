@@ -2,15 +2,19 @@
 
 import asyncio
 from collections.abc import AsyncGenerator
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.camera import Camera
 from homeassistant.components.camera.prefs import DynamicStreamSettings
 from homeassistant.components.stream import HLS_PROVIDER, Stream
+from homeassistant.components.stream.const import OUTPUT_STARTUP_TIMEOUT, RECORDER_PROVIDER
 from homeassistant.components.stream.core import STREAM_SETTINGS_NON_LL_HLS
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.myq._vendor.myqcloud import MyQAuthenticationError, MyQCamera
 from custom_components.myq._vendor.tendcam import (
@@ -276,3 +280,60 @@ async def test_token_failure_preserves_the_cloud_error_category() -> None:
         report.assert_called_with("error", "MyQAuthenticationError")
     finally:
         await stream.close()
+
+
+@pytest.mark.parametrize(("preload", "recording"), [(False, False), (True, False), (False, True)])
+async def test_hls_failure_before_first_segment_does_not_hold_idle_camera(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    live: TendLiveStream,
+    open_session: AsyncMock,
+    preload: bool,
+    recording: bool,
+) -> None:
+    entity = _audio_entity("vkp-camera")
+    entity._media.live = live
+    stream = Stream(
+        hass,
+        "rtsp://127.0.0.1/test",
+        {},
+        STREAM_SETTINGS_NON_LL_HLS,
+        DynamicStreamSettings(preload_stream=preload),
+    )
+    entity.stream = stream
+    with patch.object(entity, "async_write_ha_state"):
+        try:
+            assert await entity.async_create_stream() is stream
+            if live._opening is not None:
+                await live._opening.task
+            provider = stream.add_provider(HLS_PROVIDER)
+            if recording:
+                recorder = MagicMock(idle=False)
+                recorder.name = RECORDER_PROVIDER
+                stream._outputs[RECORDER_PROVIDER] = recorder
+            stream._async_update_state(False)
+            assert provider.last_segment is None
+            live._on_frame(SPS + PPS + IDR)
+            for _ in range(2):
+                freezer.tick(timedelta(seconds=OUTPUT_STARTUP_TIMEOUT // 2 - 1))
+                async_fire_time_changed(hass)
+                await hass.async_block_till_done()
+                assert HLS_PROVIDER in stream.outputs()
+                live._on_frame(SPS + PPS + IDR)
+                stream._async_update_state(True)
+                stream._async_update_state(False)
+            freezer.tick(timedelta(seconds=3))
+            async_fire_time_changed(hass)
+            await hass.async_block_till_done()
+            assert (HLS_PROVIDER in stream.outputs()) is preload
+            await live._close_if_idle()
+            if recording:
+                open_session.return_value.close.assert_not_awaited()
+                await stream.remove_provider(stream.outputs()[RECORDER_PROVIDER])
+                await live._close_if_idle()
+            if preload:
+                open_session.return_value.close.assert_not_awaited()
+            else:
+                open_session.return_value.close.assert_awaited_once()
+        finally:
+            await stream.stop()

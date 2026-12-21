@@ -6,7 +6,7 @@ import logging
 from homeassistant.components import camera as ha_camera
 from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.camera.prefs import DynamicStreamSettings
-from homeassistant.components.stream import Stream
+from homeassistant.components.stream import HLS_PROVIDER, Stream
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -149,6 +149,7 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
             stream = await super().async_create_stream()
             if stream is None or self._media.live is None:
                 return stream
+            stream.set_update_callback(self._handle_stream_update)
             can_play = await self._media.live.prepare_for_playback(
                 audio=self._audio,
                 preload_enabled=lambda: stream.dynamic_stream_settings.preload_stream,
@@ -168,6 +169,18 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
                 translation_key="camera_stream_failed",
             ) from error
         return stream if can_play else None
+
+    @callback
+    def _handle_stream_update(self) -> None:
+        """Bound HLS startup even when the worker never produces a first segment."""
+        if self._media.is_detached(audio=self._audio):
+            return
+        stream = self.stream
+        if stream is not None and not stream.dynamic_stream_settings.preload_stream:
+            hls = stream.outputs().get(HLS_PROVIDER)
+            if hls is not None and not hls.idle and hls.last_segment is None:
+                hls.idle_timer.start()
+        self.async_write_ha_state()
 
     async def stream_source(self) -> str | None:
         """Keep video on HTTP and use RTSP for the optional audio view."""
