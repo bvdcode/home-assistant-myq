@@ -18,9 +18,15 @@ Viewers share one camera session. On garage cameras it closes 60 seconds after
 the last viewer disconnects. Opening the camera in the myQ app at the same time
 can interrupt playback. Cloud recordings cannot be retrieved through the integration.
 
-If playback fails, look for `TC camera live video unavailable` in the Home
-Assistant logs. Standalone camera playback and recovery after a network
-interruption still require device validation.
+If playback fails, check the Home Assistant logs for
+`TC camera live video unavailable`. HLS can fail before this message appears.
+In the MyQ integration menu, select **Enable debug logging**, reproduce the
+problem, then disable debug logging. Search the downloaded log for
+`MyQ camera stream startup failed`. If you use **Preload camera stream**,
+also check for `Camera startup failed`.
+
+Standalone camera playback and recovery after a network interruption still
+require device validation.
 
 ## Live audio
 
