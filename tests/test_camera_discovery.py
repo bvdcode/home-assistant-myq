@@ -1,0 +1,152 @@
+"""Attached cameras with partial model data or a new physical identity."""
+
+import asyncio
+from collections.abc import Iterator
+from dataclasses import replace
+from pathlib import Path
+from typing import cast
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from aiohttp import ClientSession
+from homeassistant.components.camera.helper import get_camera_from_entity_id
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.myq._vendor.myqcloud import MyQCamera, MyQDevices
+from custom_components.myq.const import DOMAIN
+from custom_components.myq.keypad_preview import KeypadPreview
+from custom_components.myq.runtime import MyQRuntimeData
+
+from .rtsp import RtspViewers
+from .tend import IDR, PPS, SPS
+from .test_camera import DOOR, IMAGE, _add_entry
+
+
+@pytest.fixture
+def client(socket_enabled: None) -> Iterator[MagicMock]:
+    del socket_enabled
+    with patch("custom_components.myq.MyQClient") as factory:
+        mock = factory.return_value
+        mock.async_read_opener_setting = AsyncMock(return_value=None)
+        mock.async_access_token = AsyncMock(return_value="token")
+        mock.async_prepare_keypad = AsyncMock(return_value="account:camera")
+        yield mock
+
+
+@pytest.mark.parametrize("hass_storage", [{}])
+@pytest.mark.parametrize("replacement", [False, True])
+async def test_attached_keypad_owns_preview_until_entry_removal(
+    hass: HomeAssistant,
+    tmp_path: Path,
+    replacement: bool,
+    client: MagicMock,
+    open_session: AsyncMock,
+) -> None:
+    hass.config.config_dir = str(tmp_path)
+    entry = _add_entry(hass)
+    keypad = MyQCamera("TC-0007-20000001", True, "vkp-camera")
+    initial = DOOR.camera if replacement else MyQCamera(keypad.serial_number)
+    assert initial is not None
+    client.async_get_devices = AsyncMock(return_value=MyQDevices((replace(DOOR, camera=initial),)))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    entity_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera")
+    assert entity_id is not None
+    previous = get_camera_from_entity_id(hass, entity_id)
+    old_url = await previous.stream_source()
+    assert old_url
+    runtime = cast(MyQRuntimeData, entry.runtime_data)
+    client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=keypad),))
+    await runtime.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    camera = get_camera_from_entity_id(hass, entity_id)
+    url = await camera.stream_source()
+    assert url
+    assert client.async_get_devices.await_count == 2
+    partial = replace(keypad, device_model=None)
+    client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=partial),))
+    await runtime.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert camera.model == keypad.device_model
+    assert await camera.async_camera_image() is None
+    client.async_get_camera_image.assert_not_called()
+    async with ClientSession() as http, asyncio.timeout(3):
+        with patch.object(KeypadPreview, "_decode", return_value=IMAGE):
+            async with http.get(url) as response:
+                assert response.status == 200
+                open_session.call_args.args[2](SPS + PPS + IDR)
+                assert await camera.async_camera_image() == IMAGE
+    client.async_prepare_keypad.assert_awaited_once_with(keypad)
+    assert runtime.coordinator.keypad_diagnostics.snapshot_time(keypad.serial_number) is not None
+    if replacement:
+        assert url != old_url
+        assert runtime.coordinator.keypad_diagnostics.snapshot_time(initial.serial_number) is None
+    else:
+        assert url == old_url
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    preview = tmp_path / ".storage" / f"myq.{keypad.serial_number}.preview"
+    assert preview.is_file()
+    if replacement:
+        other = MockConfigEntry(
+            domain=DOMAIN,
+            unique_id="shared@example.com",
+            data={"preview_serials": [keypad.serial_number]},
+        )
+        other.add_to_hass(hass)
+        await hass.config_entries.async_remove(other.entry_id)
+        assert preview.is_file()
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert not preview.exists()
+
+
+async def test_replacing_active_attached_camera_retires_both_sources(
+    hass: HomeAssistant, open_session: AsyncMock, client: MagicMock
+) -> None:
+    entry = _add_entry(hass)
+    registry = er.async_get(hass)
+    client.async_get_devices = AsyncMock(return_value=MyQDevices((DOOR,)))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    video_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera")
+    audio_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera_with_audio")
+    assert video_id and audio_id
+    registry.async_update_entity(audio_id, disabled_by=None)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    runtime = cast(MyQRuntimeData, entry.runtime_data)
+    video = get_camera_from_entity_id(hass, video_id)
+    audio = get_camera_from_entity_id(hass, audio_id)
+    old_video, old_audio = await video.stream_source(), await audio.stream_source()
+    assert old_video and old_audio
+    keypad = MyQCamera("TC-0007-20000002", True, "vkp-camera")
+    try:
+        async with asyncio.timeout(5), RtspViewers() as rtsp:
+            assert (await rtsp.play(old_audio)).status == 200
+            old_session = open_session.return_value
+            client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=keypad),))
+            await runtime.coordinator.async_refresh()
+            runtime.coordinator.async_update_listeners()
+            await hass.async_block_till_done()
+            old_session.close.assert_awaited_once()
+            assert await video.stream_source() is None
+            assert await audio.stream_source() is None
+            new_video = get_camera_from_entity_id(hass, video_id)
+            new_audio = get_camera_from_entity_id(hass, audio_id)
+            assert new_video.model == new_audio.model == keypad.device_model
+            new_video_url = await new_video.stream_source()
+            assert new_video_url and new_video_url != old_video
+            new_url = await new_audio.stream_source()
+            assert new_url and new_url != old_audio
+            open_session.return_value = MagicMock(
+                ended=False, media_path="unknown", close=AsyncMock()
+            )
+            assert (await rtsp.play(new_url)).status == 200
+            client.async_prepare_keypad.assert_awaited_once_with(keypad)
+            assert open_session.await_count == 2
+    finally:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()

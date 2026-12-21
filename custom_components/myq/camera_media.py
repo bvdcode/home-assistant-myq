@@ -73,7 +73,9 @@ class CameraMedia:
         if self._opener_serial is None:
             return self.coordinator.cameras.get(self._camera_serial)
         door = self.coordinator.data.get(self._opener_serial)
-        return door.camera if door is not None else None
+        if door is None or door.camera is None or door.camera.serial_number != self._camera_serial:
+            return None
+        return door.camera
 
     def refresh_camera(self) -> MyQCamera | None:
         """Apply newly discovered camera capabilities to both playback endpoints."""
@@ -170,11 +172,14 @@ class CameraMedia:
             ):
                 return self._image
             try:
-                self._image = await self.coordinator.client.async_get_camera_image(camera)
+                image = await self.coordinator.client.async_get_camera_image(camera)
             except (ClientError, MyQError, TimeoutError) as error:
                 raise HomeAssistantError(
                     translation_domain=DOMAIN, translation_key="camera_image_failed"
                 ) from error
+            if self.camera is None:
+                return None
+            self._image = image
             self._captured_at = time.monotonic()
             return self._image
 

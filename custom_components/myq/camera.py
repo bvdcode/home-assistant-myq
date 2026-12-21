@@ -11,6 +11,7 @@ from homeassistant.components.camera.prefs import DynamicStreamSettings
 from homeassistant.components.stream import HLS_PROVIDER, Stream
 from homeassistant.components.stream.const import OUTPUT_STARTUP_TIMEOUT, RECORDER_PROVIDER
 from homeassistant.components.stream.core import StreamOutput
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -19,6 +20,7 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util.async_ import create_eager_task
 
+from ._vendor.myqcloud import GarageDoor
 from ._vendor.tendcam import TendStreamError
 from .camera_media import SNAPSHOT_FRAME_INTERVAL, CameraMedia
 from .const import DOMAIN
@@ -37,18 +39,54 @@ async def async_setup_entry(
     """Keep attached cameras on their doors and add standalone camera devices."""
     del hass
     coordinator = entry.runtime_data.coordinator
-    sources = [
-        CameraMedia(coordinator, door.camera, door=door)
-        for door in coordinator.data.values()
-        if door.camera is not None
-    ]
-    sources.extend(CameraMedia(coordinator, camera) for camera in coordinator.cameras.values())
     entities: list[MyQCameraEntity] = []
-    for source in sources:
-        entities.append(MyQCameraEntity(source))
-        if source.supports_stream:
-            entities.append(MyQCameraEntity(source, audio=True))
+    for door in coordinator.data.values():
+        if door.camera is not None:
+            entities.extend(_attached_views(entry, door, async_add_entities))
+    for camera in coordinator.cameras.values():
+        entities.extend(_camera_views(CameraMedia(coordinator, camera)))
     async_add_entities(entities)
+
+
+def _attached_views(
+    entry: MyQConfigEntry, door: GarageDoor, add_entities: AddConfigEntryEntitiesCallback
+) -> list[MyQCameraEntity]:
+    """Retire both views together when the opener reports a different physical camera."""
+    assert door.camera is not None
+    coordinator = entry.runtime_data.coordinator
+    serial = door.camera.serial_number
+    replacing = False
+
+    async def replace_camera(current: GarageDoor) -> None:
+        await asyncio.gather(*(view.async_remove() for view in views if view.hass is not None))
+        if entry.state is not ConfigEntryState.LOADED:
+            return
+        latest = coordinator.data.get(door.serial_number)
+        if latest is not None and latest.camera is not None:
+            current = latest
+        add_entities(_attached_views(entry, current, add_entities))
+
+    @callback
+    def check_attachment() -> None:
+        nonlocal replacing
+        current = coordinator.data.get(door.serial_number)
+        if replacing or current is None or current.camera is None:
+            return
+        if current.camera.serial_number != serial:
+            replacing = True
+            entry.async_create_task(coordinator.hass, replace_camera(current))
+
+    views = _camera_views(CameraMedia(coordinator, door.camera, door=door), check_attachment)
+    return views
+
+
+def _camera_views(
+    media: CameraMedia, check_attachment: Callable[[], None] | None = None
+) -> list[MyQCameraEntity]:
+    views = [MyQCameraEntity(media, check_attachment=check_attachment)]
+    if media.supports_stream:
+        views.append(MyQCameraEntity(media, audio=True, check_attachment=check_attachment))
+    return views
 
 
 class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
@@ -57,10 +95,17 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
     _attr_has_entity_name = True
     _attr_frame_interval = SNAPSHOT_FRAME_INTERVAL
 
-    def __init__(self, media: CameraMedia, *, audio: bool = False) -> None:
+    def __init__(
+        self,
+        media: CameraMedia,
+        *,
+        audio: bool = False,
+        check_attachment: Callable[[], None] | None = None,
+    ) -> None:
         super().__init__(media.coordinator)
         Camera.__init__(self)
         self._media = media
+        self._check_attachment = check_attachment
         self._audio = audio
         self._pending_starts: set[asyncio.Task[Stream | None]] = set()
         self._recording_startup: tuple[StreamOutput, Callable[[], None]] | None = None
@@ -114,7 +159,8 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Refresh stream providers when the camera becomes available."""
-        self._media.refresh_camera()
+        if self._media.refresh_camera() is None and self._check_attachment is not None:
+            self._check_attachment()
         super()._handle_coordinator_update()
         available = self.available
         became_available = available and not self._was_available
