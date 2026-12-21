@@ -19,6 +19,7 @@ from ._vendor.myqcloud import (
     MyQAuthenticationError,
     MyQCamera,
     MyQClient,
+    MyQDevices,
     MyQLight,
     MyQRateLimitError,
 )
@@ -75,6 +76,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         )
         self.client = client
         self.cameras: dict[str, MyQCamera] = {}
+        self._camera_models: dict[str, str] = {}
         self.keypad_devices: dict[str, KeypadDevice] = {}
         self.lights: dict[str, MyQLight] = {}
         self._pending_commands: dict[str, _PendingCommand] = {}
@@ -221,8 +223,10 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         finally:
             self._pushes_during_poll = None
         self._failure_retry_interval = DEFAULT_UPDATE_INTERVAL
+        devices = self._resolve_camera_models(devices)
         self.cameras = {camera.serial_number: camera for camera in devices.standalone_cameras}
         self.keypad_devices = devices.keypad_devices
+        self._register_preview_owners()
         self.lights = {light.serial_number: light for light in devices.lights}
         data = {door.serial_number: door for door in devices.doors}
         self._inventory_requested_at = devices.requested_at_by_account
@@ -249,6 +253,44 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
             self._advance_command(serial_number, command, data, now)
         self._update_command_interval()
         return data
+
+    def _resolve_camera_models(self, devices: MyQDevices) -> MyQDevices:
+        """Complete partial inventory records only for previously identified cameras."""
+        attached = [door.camera for door in devices.doors if door.camera is not None]
+        cameras = (*devices.cameras, *attached)
+        for camera in cameras:
+            if camera.device_model:
+                self._camera_models[camera.serial_number] = camera.device_model
+
+        missing = {
+            camera: replace(camera, device_model=model)
+            for camera in cameras
+            if not camera.device_model and (model := self._camera_models.get(camera.serial_number))
+        }
+        if not missing:
+            return devices
+
+        return replace(
+            devices,
+            cameras=tuple(missing.get(camera, camera) for camera in devices.cameras),
+            doors=tuple(
+                replace(door, camera=missing[door.camera])
+                if door.camera is not None and door.camera in missing
+                else door
+                for door in devices.doors
+            ),
+        )
+
+    def _register_preview_owners(self) -> None:
+        """Keep ownership until removal, including keypads identified after setup."""
+        entry = self.config_entry
+        if entry is None or not self.keypad_devices:
+            return
+        known = set(entry.data.get("preview_serials", ()))
+        if new := self.keypad_devices.keys() - known:
+            self.hass.config_entries.async_update_entry(
+                entry, data={**entry.data, "preview_serials": sorted(known | new)}
+            )
 
     def _advance_command(
         self, serial: str, command: _PendingCommand, data: MyQCoordinatorData, now: float

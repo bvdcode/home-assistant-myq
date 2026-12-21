@@ -505,3 +505,42 @@ async def test_camera_inventory_updates_without_door_changes(hass: HomeAssistant
     finally:
         unsubscribe()
         await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize("attached", [False, True])
+async def test_partial_inventory_keeps_only_confirmed_camera_models(
+    hass: HomeAssistant, attached: bool
+) -> None:
+    keypad = MyQCamera("TC-0007-20000001", True, "vkp-camera")
+    other = MyQCamera("TC-0007-20000002", True)
+    entry = MockConfigEntry(domain="myq")
+    entry.add_to_hass(hass)
+    client = MagicMock()
+    client.async_get_devices = AsyncMock()
+    coordinator = MyQDataUpdateCoordinator(hass, entry, client)
+
+    async def discover(camera: MyQCamera) -> MyQCamera | None:
+        inventory = (
+            MyQDevices(doors=(replace(DOOR, camera=camera),))
+            if attached
+            else MyQDevices(cameras=(camera,))
+        )
+        client.async_get_devices.return_value = inventory
+        await coordinator.async_refresh()
+        if attached:
+            return coordinator.data[DOOR.serial_number].camera
+        return coordinator.cameras[camera.serial_number]
+
+    try:
+        assert await discover(keypad) == keypad
+        partial = replace(keypad, device_model=None, online=False, name="Side")
+        assert await discover(partial) == replace(partial, device_model=keypad.device_model)
+        assert keypad.serial_number in coordinator.keypad_devices
+        assert await discover(other) == other
+        assert other.serial_number not in coordinator.keypad_devices
+        corrected = replace(keypad, device_model="Integrated camera")
+        assert await discover(corrected) == corrected
+        assert keypad.serial_number not in coordinator.keypad_devices
+        assert client.async_get_devices.await_count == 4
+    finally:
+        await coordinator.async_shutdown()

@@ -81,13 +81,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyQConfigEntry) -> bool:
             translation_key="api_error",
         ) from error
 
-    serials = set(entry.data.get("preview_serials", ()))
-    serials.update(coordinator.keypad_devices)
-    if serials != set(entry.data.get("preview_serials", ())):
-        hass.config_entries.async_update_entry(
-            entry, data={**entry.data, "preview_serials": sorted(serials)}
-        )
-
     settings = OpenerSettingsCoordinator(hass, entry, coordinator)
     entry.runtime_data = MyQRuntimeData(client=client, coordinator=coordinator, settings=settings)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
