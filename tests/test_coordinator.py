@@ -174,6 +174,27 @@ async def test_failed_poll_keeps_the_latest_keypad_push(
     client.async_get_devices.assert_awaited_once()
 
 
+async def test_failed_poll_only_confirms_doors_with_new_pushes(
+    command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = command_updates
+    coordinator.data["door-2"] = replace(DOOR, serial_number="door-2")
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "open", 100))
+    coordinator.async_apply_door_push(DoorPushEvent("door-2", "account-1", "open", 100))
+
+    async def fail_after_push() -> MyQDevices:
+        coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "closed", 101))
+        raise ClientConnectionError
+
+    client.async_get_devices.side_effect = fail_after_push
+    await coordinator.async_refresh()
+
+    assert coordinator.door_position_available("door-1")
+    assert coordinator.data["door-1"].door_state == "closed"
+    assert not coordinator.door_position_available("door-2")
+    client.async_get_devices.assert_awaited_once()
+
+
 @pytest.mark.parametrize(
     ("during_account_discovery", "expected_state"), [(True, "closed"), (False, "open")]
 )

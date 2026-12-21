@@ -83,7 +83,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         self._failure_retry_interval = DEFAULT_UPDATE_INTERVAL
         self._inventory_requested_at: Mapping[str, float] = {}
         self._door_push_events: dict[str, DoorPushEvent] = {}
-        self._pushes_during_poll: set[str] | None = None
+        self._inventory_in_progress = False
         self._push_available_doors: set[str] = set()
         self._inventory_listeners: set[Callable[[], None]] = set()
 
@@ -191,10 +191,8 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
             return
 
         self._door_push_events[serial] = event
-        if self._pushes_during_poll is not None:
-            self._pushes_during_poll.add(serial)
-            if len(event.candidate_serials) > 1:
-                return
+        if self._inventory_in_progress and len(event.candidate_serials) > 1:
+            return
         self._publish_door_push(door, event)
 
     def _publish_door_push(self, door: GarageDoor, event: DoorPushEvent) -> None:
@@ -211,9 +209,9 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         self.async_update_listeners()
 
     async def _async_update_data(self) -> MyQCoordinatorData:
-        pushes: set[str] = set()
         pending_at_request = self._pending_commands.copy()
-        self._pushes_during_poll = pushes
+        pushes_at_request = self._door_push_events.copy()
+        self._inventory_in_progress = True
         try:
             devices = await self.client.async_get_devices()
         except MyQAuthenticationError as error:
@@ -224,11 +222,15 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
             ) from error
         except (ClientError, MyQApiError, TimeoutError) as error:
             self._stop_command_updates(pending_at_request)
-            for serial in pushes:
-                event = self._door_push_events[serial]
+            received = {
+                serial: event
+                for serial, event in self._door_push_events.items()
+                if event is not pushes_at_request.get(serial)
+            }
+            for serial, event in received.items():
                 if len(event.candidate_serials) > 1:
                     self._publish_door_push(self.data[serial], event)
-            self._push_available_doors.update(pushes)
+            self._push_available_doors.update(received)
             self._failure_retry_interval = min(
                 self._failure_retry_interval * 2, MAX_UPDATE_RETRY_INTERVAL
             )
@@ -241,7 +243,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
                 retry_after=retry_after,
             ) from error
         finally:
-            self._pushes_during_poll = None
+            self._inventory_in_progress = False
         self._failure_retry_interval = DEFAULT_UPDATE_INTERVAL
         devices = self._resolve_camera_models(devices)
         self.cameras = {camera.serial_number: camera for camera in devices.standalone_cameras}
@@ -249,23 +251,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         self._register_preview_owners()
         self.lights = {light.serial_number: light for light in devices.lights}
         data = {door.serial_number: door for door in devices.doors}
-        self._inventory_requested_at = devices.requested_at_by_account
-        self._push_available_doors.clear()
-        self._door_push_events = {
-            serial: event
-            for serial, event in self._door_push_events.items()
-            if _match_push_serial(event, data) == serial
-        }
-        for serial, event in self._door_push_events.items():
-            door = data[serial]
-            requested_at = self._inventory_requested_at.get(door.account_id)
-            if (
-                serial in pushes
-                and requested_at is not None
-                and event.sent_at >= requested_at
-                and door.online is not False
-            ):
-                data[serial] = replace(door, door_state=event.state)
+        self._reconcile_door_pushes(data, devices.requested_at_by_account, pushes_at_request)
         now = monotonic()
         for serial_number, command in pending_at_request.items():
             if self._pending_commands.get(serial_number) is not command:
@@ -273,6 +259,29 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
             self._advance_command(serial_number, command, data, now)
         self._update_command_interval()
         return data
+
+    def _reconcile_door_pushes(
+        self,
+        doors: MyQCoordinatorData,
+        requested_at_by_account: Mapping[str, float],
+        pushes_at_request: dict[str, DoorPushEvent],
+    ) -> None:
+        self._inventory_requested_at = requested_at_by_account
+        self._push_available_doors.clear()
+        for serial, event in tuple(self._door_push_events.items()):
+            if _match_push_serial(event, doors) != serial:
+                del self._door_push_events[serial]
+                continue
+            if event is pushes_at_request.get(serial):
+                continue
+            door = doors[serial]
+            requested_at = requested_at_by_account.get(door.account_id)
+            if (
+                requested_at is not None
+                and event.sent_at >= requested_at
+                and door.online is not False
+            ):
+                doors[serial] = replace(door, door_state=event.state)
 
     def _resolve_camera_models(self, devices: MyQDevices) -> MyQDevices:
         """Complete partial inventory records only for previously identified cameras."""
