@@ -253,10 +253,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Transmissão de vídeo da câmera",
-        "description": "Exige que o vídeo ao vivo venha do endereço IP privado da câmera na rede local. A autorização e o estabelecimento da conexão ainda exigem acesso à nuvem. Se a câmera não estiver acessível pela rede local, a reprodução falhará sem usar um endereço público. Alterar esta opção encerra as sessões ativas da câmera. As imagens estáticas continuam sendo obtidas da nuvem.",
+        "title": "Conexão da câmera",
+        "description": "Com esta opção ativada, o vídeo ao vivo e o áudio da câmera e do microfone usam apenas o endereço IP privado da câmera. Se o endereço estiver inacessível, a transmissão ao vivo ficará indisponível. A autorização, o estabelecimento da conexão e as capturas de imagem continuam usando a nuvem. Alterar esta opção encerra as sessões ativas da câmera.",
         "data": {
-          "camera_lan_only": "Usar apenas a rede local para o vídeo ao vivo"
+          "camera_lan_only": "Transmitir vídeo e áudio ao vivo apenas pela rede local"
         }
       }
     }

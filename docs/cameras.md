@@ -48,7 +48,7 @@ See [Home Assistant's two-way audio guide](https://www.home-assistant.io/integra
 
 The camera connection can use a relay. The integration sends microphone audio
 over that connection without additional encryption. To keep media on your
-network, enable [LAN-only camera video](#restrict-camera-video-to-the-lan).
+network, [restrict video and audio to the LAN](#restrict-camera-video-and-audio-to-the-lan).
 
 ## Video Keypad doorbell
 
@@ -72,13 +72,12 @@ power and uses cloud signaling. The keypad session closes after 20 seconds
 without a consumer, but Home Assistant's stream worker can stay connected
 after you close the dashboard.
 
-## Restrict camera video to the LAN
+## Restrict camera video and audio to the LAN
 
-Under **Settings → Devices & services → MyQ → Configure**, enable **Require
-LAN-only camera video**. Home Assistant must be able to reach the private IPv4
-address the camera reports during authenticated signaling. The integration
-restricts video and audio to the camera's local address. If that path is
-unreachable, playback fails.
+Under **Settings → Devices & services → MyQ → Configure**, enable **Keep live
+video and audio on the local network**. This limits live video, camera audio
+and microphone audio to the camera's private IPv4 address. If Home Assistant
+cannot reach that address, live playback is unavailable.
 
 The option is off by default. Changing it reloads the integration and closes
 active camera sessions. MyQ still handles authorization, connection setup and

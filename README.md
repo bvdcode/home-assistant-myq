@@ -109,8 +109,8 @@ Attached cameras appear on their opener's device page. Standalone cameras,
 including the Video Keypad, get their own device. TC cameras support experimental
 live video. Enable the optional [Camera with audio](docs/cameras.md#live-audio)
 entity to listen or talk through a supported camera. See the
-[camera guide](docs/cameras.md) for snapshots, keypad battery
-use and LAN-only video, or [connect a garage camera to Frigate](docs/frigate.md).
+[camera guide](docs/cameras.md) for snapshots, keypad battery use and LAN-only
+streaming, or [connect a garage camera to Frigate](docs/frigate.md).
 
 ## Development
 

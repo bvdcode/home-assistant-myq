@@ -253,10 +253,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Trasmissione video della videocamera",
-        "description": "Richiede che il video in diretta provenga dall’indirizzo IP privato della videocamera sulla rete locale. L’autorizzazione e la configurazione della connessione richiedono ancora l’accesso al cloud. Se la videocamera non è raggiungibile sulla rete locale, la riproduzione non riesce e non viene usato un indirizzo pubblico. La modifica di questa opzione chiude le sessioni attive della videocamera. Le istantanee continuano a essere recuperate dal cloud.",
+        "title": "Connessione della videocamera",
+        "description": "Se l’opzione è attiva, il video in diretta e l’audio della videocamera e del microfono utilizzano solo l’indirizzo IP privato della videocamera. Se l’indirizzo non è raggiungibile, la riproduzione in diretta non è disponibile. L’autorizzazione, la connessione iniziale e le istantanee continuano a usare il cloud. La modifica di questa opzione chiude le sessioni attive della videocamera.",
         "data": {
-          "camera_lan_only": "Usa solo la rete locale per il video in diretta"
+          "camera_lan_only": "Trasmetti video e audio in diretta solo sulla rete locale"
         }
       }
     }

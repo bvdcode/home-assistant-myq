@@ -253,10 +253,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Kameran videonsiirto",
-        "description": "Vaadi videon vastaanotto kameran yksityisestä lähiverkon IP-osoitteesta. Valtuutus ja yhteyden muodostaminen pilvipalvelun kautta ovat edelleen tarpeen. Jos lähiverkkoyhteys ei ole käytettävissä, toisto epäonnistuu eikä julkista yhteysehdokasta käytetä. Tämän asetuksen muuttaminen sulkee aktiiviset kameraistunnot. Asetus koskee vain suoraa videota; tilannekuvat haetaan edelleen pilvipalvelusta.",
+        "title": "Kamerayhteys",
+        "description": "Kun asetus on käytössä, suoran videokuvan sekä kameran ja mikrofonin äänen siirtoon käytetään vain kameran yksityistä IP-osoitetta. Jos osoitteeseen ei saada yhteyttä, suora lähetys ei ole käytettävissä. Käyttöoikeuksien tarkistus, yhteyden muodostaminen ja tilannekuvien haku käyttävät edelleen pilvipalvelua. Asetuksen muuttaminen päättää aktiiviset kameraistunnot.",
         "data": {
-          "camera_lan_only": "Salli kameran video vain lähiverkosta"
+          "camera_lan_only": "Siirrä suoraa videokuvaa ja ääntä vain lähiverkossa"
         }
       }
     }

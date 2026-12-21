@@ -253,10 +253,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Übertragung von Kameravideos",
-        "description": "Das Livebild muss von der privaten IP-Adresse der Kamera im lokalen Netzwerk kommen. Für die Autorisierung und den Verbindungsaufbau wird weiterhin die Cloud benötigt. Ist die Kamera im lokalen Netzwerk nicht erreichbar, schlägt die Wiedergabe fehl, ohne eine öffentliche Adresse zu verwenden. Eine Änderung dieser Einstellung beendet aktive Kameraverbindungen. Standbilder werden weiterhin aus der Cloud abgerufen.",
+        "title": "Kameraverbindung",
+        "description": "Bei aktivierter Option nutzen Livevideo, Kameraton und Mikrofonton ausschließlich die private IP-Adresse der Kamera. Ist diese Adresse nicht erreichbar, ist keine Livewiedergabe möglich. Autorisierung, Verbindungsaufbau und Schnappschüsse laufen weiterhin über die Cloud. Eine Änderung dieser Einstellung beendet aktive Kamerasitzungen.",
         "data": {
-          "camera_lan_only": "Livevideo nur über das lokale Netzwerk zulassen"
+          "camera_lan_only": "Livevideo und Ton nur im lokalen Netzwerk übertragen"
         }
       }
     }

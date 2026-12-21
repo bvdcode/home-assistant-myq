@@ -253,10 +253,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Přenos videa z kamery",
-        "description": "Vyžaduje příjem živého videa ze soukromé IP adresy kamery v místní síti. Ověření přístupu a navázání spojení stále probíhají přes cloud. Pokud kamera není v místní síti dostupná, přehrávání selže a veřejná adresa se nepoužije. Změna této volby ukončí aktivní spojení s kamerou. Snímky z kamery se nadále načítají z cloudu.",
+        "title": "Připojení kamery",
+        "description": "Po zapnutí se živé video i zvuk z kamery a mikrofonu přenášejí pouze přes soukromou IP adresu kamery. Pokud tato adresa není dostupná, živý přenos nefunguje. Ověření přístupu, navázání spojení a získávání snímků nadále využívají cloud. Změna nastavení ukončí aktivní relace kamery.",
         "data": {
-          "camera_lan_only": "Přijímat živé video pouze z místní sítě"
+          "camera_lan_only": "Přenášet živé video a zvuk pouze v místní síti"
         }
       }
     }

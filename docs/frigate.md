@@ -8,8 +8,8 @@ opener-mounted camera in [issue #33](https://github.com/bvdcode/home-assistant-m
 ## Prepare the camera in Home Assistant
 
 1. Under **Settings → Devices & services → MyQ → Configure**, enable
-   **Require LAN-only camera video**. Open the TC camera’s live view in Home
-   Assistant using WebRTC and confirm that video plays.
+   **Keep live video and audio on the local network**. Open the TC camera’s
+   live view in Home Assistant using WebRTC and confirm that video plays.
 2. In the camera entity's settings, enable **Preload camera stream**. This
    keeps the HLS stream active. Use a powered garage camera
    for continuous viewing. Leave preloading off on a battery Video Keypad.

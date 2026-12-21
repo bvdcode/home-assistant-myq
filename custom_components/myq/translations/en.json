@@ -253,10 +253,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Camera video transport",
-        "description": "Require video to come from the camera’s private LAN address. Cloud authorization and connection setup are still required. If the LAN path is unavailable, playback fails instead of using a public candidate. Changing this option closes active camera sessions. This setting applies to live video only; snapshots still use the cloud.",
+        "title": "Camera connection",
+        "description": "When enabled, live video, camera audio and microphone audio use only the camera’s private IP address. If that address is unreachable, live playback is unavailable. Authorization, connection setup and snapshots still use the cloud. Changing this setting closes active camera sessions.",
         "data": {
-          "camera_lan_only": "Require LAN-only camera video"
+          "camera_lan_only": "Keep live video and audio on the local network"
         }
       }
     }
