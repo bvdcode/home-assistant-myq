@@ -11,7 +11,7 @@ from homeassistant.components.camera import Camera
 from homeassistant.components.camera.prefs import DynamicStreamSettings
 from homeassistant.components.stream import HLS_PROVIDER, Stream
 from homeassistant.components.stream.const import OUTPUT_STARTUP_TIMEOUT, RECORDER_PROVIDER
-from homeassistant.components.stream.core import STREAM_SETTINGS_NON_LL_HLS
+from homeassistant.components.stream.core import PROVIDERS, STREAM_SETTINGS_NON_LL_HLS, StreamOutput
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
@@ -29,6 +29,12 @@ from tests.rtsp import RtspViewers
 from tests.tend import IDR, PPS, SPS, TEND_CONFIG
 
 TARGET = TendCameraTarget(destination="account:camera")
+
+
+class _RecorderOutput(StreamOutput):
+    @property
+    def name(self) -> str:
+        return RECORDER_PROVIDER
 
 
 def _audio_entity(model: str | None = None) -> MyQCameraEntity:
@@ -282,14 +288,27 @@ async def test_token_failure_preserves_the_cloud_error_category() -> None:
         await stream.close()
 
 
-@pytest.mark.parametrize(("preload", "recording"), [(False, False), (True, False), (False, True)])
-async def test_hls_failure_before_first_segment_does_not_hold_idle_camera(
+@pytest.mark.parametrize(
+    ("preload", "hls", "recording", "recovers"),
+    [
+        (False, True, False, False),
+        (True, True, False, False),
+        (False, True, True, True),
+        (False, False, True, False),
+        (False, False, True, True),
+        (True, True, True, False),
+        (True, True, True, True),
+    ],
+)
+async def test_stalled_outputs_expire_without_shortening_recordings(
     hass: HomeAssistant,
     freezer: FrozenDateTimeFactory,
     live: TendLiveStream,
     open_session: AsyncMock,
     preload: bool,
+    hls: bool,
     recording: bool,
+    recovers: bool,
 ) -> None:
     entity = _audio_entity("vkp-camera")
     entity._media.live = live
@@ -301,39 +320,45 @@ async def test_hls_failure_before_first_segment_does_not_hold_idle_camera(
         DynamicStreamSettings(preload_stream=preload),
     )
     entity.stream = stream
-    with patch.object(entity, "async_write_ha_state"):
+    with (
+        patch.object(entity, "async_write_ha_state"),
+        patch.dict(PROVIDERS, {RECORDER_PROVIDER: _RecorderOutput}),
+    ):
         try:
             assert await entity.async_create_stream() is stream
             if live._opening is not None:
                 await live._opening.task
-            provider = stream.add_provider(HLS_PROVIDER)
+            if hls:
+                stream.add_provider(HLS_PROVIDER)
             if recording:
-                recorder = MagicMock(idle=False)
-                recorder.name = RECORDER_PROVIDER
-                stream._outputs[RECORDER_PROVIDER] = recorder
-            stream._async_update_state(False)
-            assert provider.last_segment is None
-            live._on_frame(SPS + PPS + IDR)
+                stream.add_provider(RECORDER_PROVIDER, timeout=OUTPUT_STARTUP_TIMEOUT)
+            stream._async_update_state(True)
             for _ in range(2):
+                live._on_frame(SPS + PPS + IDR)
                 freezer.tick(timedelta(seconds=OUTPUT_STARTUP_TIMEOUT // 2 - 1))
                 async_fire_time_changed(hass)
                 await hass.async_block_till_done()
-                assert HLS_PROVIDER in stream.outputs()
-                live._on_frame(SPS + PPS + IDR)
-                stream._async_update_state(True)
+                assert (HLS_PROVIDER in stream.outputs()) is hls
+                assert (RECORDER_PROVIDER in stream.outputs()) is recording
                 stream._async_update_state(False)
+                stream._async_update_state(True)
+            live._on_frame(SPS + PPS + IDR)
+            if recovers:
+                stream.outputs()[RECORDER_PROVIDER]._async_put(MagicMock())
             freezer.tick(timedelta(seconds=3))
             async_fire_time_changed(hass)
             await hass.async_block_till_done()
+            assert (RECORDER_PROVIDER in stream.outputs()) is recovers
             assert (HLS_PROVIDER in stream.outputs()) is preload
             await live._close_if_idle()
-            if recording:
-                open_session.return_value.close.assert_not_awaited()
-                await stream.remove_provider(stream.outputs()[RECORDER_PROVIDER])
-                await live._close_if_idle()
-            if preload:
+            if recovers or preload:
                 open_session.return_value.close.assert_not_awaited()
             else:
                 open_session.return_value.close.assert_awaited_once()
+            if recovers:
+                await stream.remove_provider(stream.outputs()[RECORDER_PROVIDER])
+                await live._close_if_idle()
+                if not preload:
+                    open_session.return_value.close.assert_awaited_once()
         finally:
             await stream.stop()

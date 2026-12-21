@@ -2,14 +2,19 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
+from datetime import datetime
 
 from homeassistant.components import camera as ha_camera
 from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.components.camera.prefs import DynamicStreamSettings
 from homeassistant.components.stream import HLS_PROVIDER, Stream
+from homeassistant.components.stream.const import OUTPUT_STARTUP_TIMEOUT, RECORDER_PROVIDER
+from homeassistant.components.stream.core import StreamOutput
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util.async_ import create_eager_task
@@ -58,6 +63,7 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
         self._media = media
         self._audio = audio
         self._pending_starts: set[asyncio.Task[Stream | None]] = set()
+        self._recording_startup: tuple[StreamOutput, Callable[[], None]] | None = None
         device = media.device
         self._attr_translation_key = "camera_with_audio" if audio else "camera"
         self._attr_unique_id = f"{device.serial_number}_{self._attr_translation_key}"
@@ -154,10 +160,7 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
             can_play = await self._media.live.prepare_for_playback(
                 audio=self._audio,
                 preload_enabled=lambda: stream.dynamic_stream_settings.preload_stream,
-                playback_active=lambda: (
-                    bool(stream.outputs())
-                    or (stream.dynamic_stream_settings.preload_stream and not stream.available)
-                ),
+                playback_active=lambda: self._check_playback(stream),
             )
         except (TendStreamError, OSError) as error:
             _LOGGER.debug("MyQ camera stream startup failed: %s", type(error).__name__)
@@ -173,15 +176,50 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
 
     @callback
     def _handle_stream_update(self) -> None:
-        """Bound HLS startup even when the worker never produces a first segment."""
+        """Check for newly registered outputs when the stream worker starts or retries."""
         if self._media.is_detached(audio=self._audio):
             return
-        stream = self.stream
-        if stream is not None and not stream.dynamic_stream_settings.preload_stream:
-            hls = stream.outputs().get(HLS_PROVIDER)
-            if hls is not None and not hls.idle and hls.last_segment is None:
-                hls.idle_timer.start()
+        if self.stream is not None:
+            self._check_playback(self.stream)
         self.async_write_ha_state()
+
+    def _check_playback(self, stream: Stream) -> bool:
+        if self._media.is_detached(audio=self._audio):
+            return False
+        outputs = stream.outputs()
+        preload = stream.dynamic_stream_settings.preload_stream
+        hls = outputs.get(HLS_PROVIDER)
+        if not preload and hls is not None and not hls.idle and hls.last_segment is None:
+            hls.idle_timer.start()
+        self._watch_recording(stream, outputs.get(RECORDER_PROVIDER))
+        return bool(outputs) or (preload and not stream.available)
+
+    def _watch_recording(self, stream: Stream, recorder: StreamOutput | None) -> None:
+        """Bound a stalled startup without consuming the requested recording duration."""
+        if self._recording_startup is not None:
+            if self._recording_startup[0] is recorder:
+                return
+            self._cancel_recording_startup()
+        if recorder is None or recorder.idle or recorder.last_segment is not None:
+            return
+
+        async def expire(_now: datetime) -> None:
+            if self._recording_startup is None or self._recording_startup[0] is not recorder:
+                return
+            self._recording_startup = None
+            if (
+                stream.outputs().get(RECORDER_PROVIDER) is recorder
+                and recorder.last_segment is None
+            ):
+                await stream.remove_provider(recorder)
+
+        cancel = async_call_later(stream.hass, OUTPUT_STARTUP_TIMEOUT, expire)
+        self._recording_startup = (recorder, cancel)
+
+    def _cancel_recording_startup(self) -> None:
+        if self._recording_startup is not None:
+            self._recording_startup[1]()
+            self._recording_startup = None
 
     async def stream_source(self) -> str | None:
         """Keep video on HTTP and use RTSP for the optional audio view."""
@@ -203,6 +241,7 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
             raise cancellation
 
     async def _remove_view(self) -> None:
+        self._cancel_recording_startup()
         for start in self._pending_starts:
             if not start.cancelling():
                 start.cancel()
