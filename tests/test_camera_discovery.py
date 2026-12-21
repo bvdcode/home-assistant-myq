@@ -10,7 +10,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from aiohttp import ClientSession
 from homeassistant.components.camera.helper import get_camera_from_entity_id
-from homeassistant.components.camera.prefs import DynamicStreamSettings
+from homeassistant.components.camera.prefs import (
+    DynamicStreamSettings,
+    get_dynamic_camera_stream_settings,
+)
 from homeassistant.components.stream import HLS_PROVIDER
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -166,6 +169,8 @@ async def test_replacing_preloaded_attached_camera_restarts_preload(
     camera_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera")
     assert camera_id is not None
     camera = get_camera_from_entity_id(hass, camera_id)
+    settings = await get_dynamic_camera_stream_settings(hass, camera_id)
+    settings.preload_stream = True
     camera.stream = MagicMock(
         dynamic_stream_settings=DynamicStreamSettings(preload_stream=True),
         outputs=MagicMock(return_value={}),
@@ -192,6 +197,71 @@ async def test_replacing_preloaded_attached_camera_restarts_preload(
     replacement_stream.add_provider.assert_called_once_with(HLS_PROVIDER)
     replacement_stream.start.assert_awaited_once()
     assert replacement_stream.dynamic_stream_settings.preload_stream is True
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_preload_survives_missing_attached_camera(
+    hass: HomeAssistant, client: MagicMock
+) -> None:
+    entry = _add_entry(hass)
+    registry = er.async_get(hass)
+    client.async_get_devices = AsyncMock(return_value=MyQDevices((DOOR,)))
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    camera_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera")
+    assert camera_id is not None
+    camera = get_camera_from_entity_id(hass, camera_id)
+    settings = await get_dynamic_camera_stream_settings(hass, camera_id)
+    settings.preload_stream = True
+    camera.stream = MagicMock(
+        dynamic_stream_settings=DynamicStreamSettings(preload_stream=True),
+        outputs=MagicMock(return_value={}),
+        stop=AsyncMock(),
+    )
+    replacement_streams = [
+        MagicMock(
+            hass=hass,
+            dynamic_stream_settings=DynamicStreamSettings(preload_stream=True),
+            add_provider=MagicMock(),
+            start=AsyncMock(),
+            stop=AsyncMock(),
+        ),
+        MagicMock(
+            hass=hass,
+            dynamic_stream_settings=DynamicStreamSettings(preload_stream=True),
+            add_provider=MagicMock(),
+            start=AsyncMock(),
+            stop=AsyncMock(),
+        ),
+    ]
+    created_streams: list[MagicMock] = []
+
+    async def start_stream(entity: MyQCameraEntity) -> MagicMock:
+        stream = replacement_streams.pop(0)
+        created_streams.append(stream)
+        entity.stream = stream
+        return stream
+
+    first_keypad = MyQCamera("TC-0007-20000002", True, "vkp-camera")
+    client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=first_keypad),))
+    with patch.object(MyQCameraEntity, "_start_stream", start_stream):
+        runtime = cast(MyQRuntimeData, entry.runtime_data)
+        await runtime.coordinator.async_refresh()
+        await hass.async_block_till_done()
+        client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=None),))
+        await runtime.coordinator.async_refresh()
+        await hass.async_block_till_done()
+        second_keypad = MyQCamera("TC-0007-20000003", True, "vkp-camera")
+        client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=second_keypad),))
+        await runtime.coordinator.async_refresh()
+        await hass.async_block_till_done()
+
+    assert len(created_streams) == 2
+    for stream in created_streams:
+        stream.add_provider.assert_called_once_with(HLS_PROVIDER)
+        stream.start.assert_awaited_once()
+    assert replacement_streams == []
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
 
@@ -241,6 +311,8 @@ async def test_replacement_preload_retries_when_camera_comes_online(
     camera_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera")
     assert camera_id is not None
     camera = get_camera_from_entity_id(hass, camera_id)
+    settings = await get_dynamic_camera_stream_settings(hass, camera_id)
+    settings.preload_stream = True
     camera.stream = MagicMock(
         dynamic_stream_settings=DynamicStreamSettings(preload_stream=True),
         outputs=MagicMock(return_value={}),
@@ -290,6 +362,8 @@ async def test_replacement_preload_honors_disabled_preference(
     camera_id = registry.async_get_entity_id("camera", DOMAIN, "door-1_camera")
     assert camera_id is not None
     camera = get_camera_from_entity_id(hass, camera_id)
+    settings = await get_dynamic_camera_stream_settings(hass, camera_id)
+    settings.preload_stream = False
     camera.stream = MagicMock(
         dynamic_stream_settings=DynamicStreamSettings(preload_stream=True),
         outputs=MagicMock(return_value={}),
@@ -303,9 +377,7 @@ async def test_replacement_preload_honors_disabled_preference(
         stop=AsyncMock(),
     )
 
-    async def start_stream(entity: MyQCameraEntity) -> MagicMock:
-        entity.stream = replacement_stream
-        return replacement_stream
+    start_stream = AsyncMock(return_value=replacement_stream)
 
     keypad = MyQCamera("TC-0007-20000002", True, "vkp-camera")
     client.async_get_devices.return_value = MyQDevices((replace(DOOR, camera=keypad),))
@@ -313,6 +385,7 @@ async def test_replacement_preload_honors_disabled_preference(
         await cast(MyQRuntimeData, entry.runtime_data).coordinator.async_refresh()
         await hass.async_block_till_done()
 
+    start_stream.assert_not_awaited()
     replacement_stream.add_provider.assert_not_called()
     replacement_stream.start.assert_not_awaited()
     assert await hass.config_entries.async_unload(entry.entry_id)

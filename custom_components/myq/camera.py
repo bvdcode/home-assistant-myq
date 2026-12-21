@@ -5,7 +5,10 @@ import logging
 
 from homeassistant.components import camera as ha_camera
 from homeassistant.components.camera import Camera, CameraEntityFeature
-from homeassistant.components.camera.prefs import DynamicStreamSettings
+from homeassistant.components.camera.prefs import (
+    DynamicStreamSettings,
+    get_dynamic_camera_stream_settings,
+)
 from homeassistant.components.stream import HLS_PROVIDER, Stream
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
@@ -57,10 +60,12 @@ def _attached_views(
     camera_serial: str | None = door.camera.serial_number
     replacing = False
     views: list[MyQCameraEntity] = []
+    pending_preload = preload
 
     async def replace_camera() -> None:
-        nonlocal camera_serial, replacing, views
-        preload = tuple(view.is_preloading for view in views)
+        nonlocal camera_serial, pending_preload, replacing, views
+        if views:
+            pending_preload = tuple(view.is_preloading for view in views)
         try:
             await asyncio.gather(*(view.async_remove() for view in views if view.hass is not None))
             if entry.state is not ConfigEntryState.LOADED:
@@ -72,7 +77,7 @@ def _attached_views(
                 return
             camera_serial = latest.camera.serial_number
             views = _camera_views(
-                CameraMedia(coordinator, latest.camera, door=latest), preload=preload
+                CameraMedia(coordinator, latest.camera, door=latest), preload=pending_preload
             )
             add_entities(views)
         finally:
@@ -166,6 +171,10 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
 
     async def _preload_stream(self) -> None:
         """Restart a preloaded stream after replacing the camera entity."""
+        settings = await get_dynamic_camera_stream_settings(self.hass, self.entity_id)
+        if not settings.preload_stream:
+            self._restore_preload = False
+            return
         stream = await self.async_create_stream()
         if stream is None:
             return
