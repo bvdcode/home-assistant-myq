@@ -120,3 +120,25 @@ async def test_final_pending_snapshot_updates_the_sensor_on_detach(hass: HomeAss
     assert restored.captured_at is not None
     publish.assert_called_once_with(KEYPAD.serial_number, restored.captured_at)
     listener.assert_not_called()
+
+
+async def test_late_keypad_views_restore_one_local_preview(hass: HomeAssistant) -> None:
+    unknown = MyQCamera(KEYPAD.serial_number)
+    coordinator = MagicMock(hass=hass, cameras={unknown.serial_number: unknown})
+    media = CameraMedia(coordinator, unknown)
+    await media.attach(audio=False, update=MagicMock())
+    await media.attach(audio=True, update=MagicMock())
+    coordinator.cameras[unknown.serial_number] = KEYPAD
+    stored = {"jpeg": base64.b64encode(JPEG).decode(), "at": 1.0}
+    try:
+        with patch(
+            "custom_components.myq.keypad_preview.Store.async_load", return_value=stored
+        ) as load:
+            images = await asyncio.gather(media.image(audio=False), media.image(audio=True))
+            assert tuple(images) == (JPEG, JPEG)
+            load.assert_awaited_once()
+            coordinator.client.async_get_camera_image.assert_not_called()
+            coordinator.client.async_prepare_keypad.assert_not_called()
+    finally:
+        await media.detach(audio=True)
+        await media.detach(audio=False)

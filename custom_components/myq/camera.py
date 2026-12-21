@@ -108,6 +108,7 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Refresh stream providers when the camera becomes available."""
+        self._media.refresh_camera()
         super()._handle_coordinator_update()
         available = self.available
         became_available = available and not self._was_available

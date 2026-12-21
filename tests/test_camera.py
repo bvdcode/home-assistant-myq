@@ -650,8 +650,9 @@ async def test_audio_is_enabled_per_device_without_changing_the_original_camera(
             await hass.async_block_till_done()
 
 
+@pytest.mark.parametrize("late_model", [False, True])
 async def test_keypad_views_share_one_wake_and_preview_until_the_last_entity_leaves(
-    hass: HomeAssistant, socket_enabled: None
+    hass: HomeAssistant, socket_enabled: None, late_model: bool
 ) -> None:
     from aiohttp import ClientSession
 
@@ -663,7 +664,8 @@ async def test_keypad_views_share_one_wake_and_preview_until_the_last_entity_lea
     entry = _add_entry(hass)
     keypad = MyQCamera("TC-0007-20000001", True, "vkp-camera", "Keypad")
     client = MagicMock()
-    client.async_get_devices = AsyncMock(return_value=MyQDevices(cameras=(keypad,)))
+    initial = replace(keypad, device_model=None) if late_model else keypad
+    client.async_get_devices = AsyncMock(return_value=MyQDevices(cameras=(initial,)))
     client.async_access_token = AsyncMock(return_value="token")
     client.async_prepare_keypad = AsyncMock(return_value="account:camera")
     registry = er.async_get(hass)
@@ -690,6 +692,14 @@ async def test_keypad_views_share_one_wake_and_preview_until_the_last_entity_lea
                 video.stream_source(), audio.stream_source()
             )
             assert video_url and audio_url
+            if late_model:
+                client.async_get_devices.return_value = MyQDevices(cameras=(keypad,))
+                runtime = cast(MyQRuntimeData, entry.runtime_data)
+                await runtime.coordinator.async_refresh()
+                await hass.async_block_till_done()
+                for view in (video, audio):
+                    assert view.extra_state_attributes is not None
+                    assert "preview_updated" in view.extra_state_attributes
             client.async_prepare_keypad.assert_not_called()
             async with ClientSession() as http, RtspViewers() as rtsp:
                 response, viewer = await asyncio.gather(

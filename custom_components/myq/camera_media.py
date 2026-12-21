@@ -3,6 +3,7 @@
 import asyncio
 import time
 from collections.abc import Awaitable, Callable
+from typing import TypedDict
 
 from aiohttp import ClientError
 from homeassistant.exceptions import HomeAssistantError
@@ -33,6 +34,13 @@ def _stream_supplier[T](supply: Callable[[], Awaitable[T]]) -> Callable[[], Awai
     return fetch
 
 
+class _CameraSettings(TypedDict):
+    idle_seconds: int | None
+    on_snapshot: Callable[[bytes], None] | None
+    on_diagnostic: Callable[[str, str | int | float | None], None] | None
+    prepare_on_disconnect: bool
+
+
 class CameraMedia:
     """One physical camera, independent of the enabled Home Assistant entities."""
 
@@ -50,6 +58,7 @@ class CameraMedia:
         self._opener_serial = door.serial_number if door is not None else None
         self._keypad = camera.is_video_keypad
         self._preview: KeypadPreview | None = None
+        self._preview_loaded = False
         self._listeners: dict[bool, Callable[[], None]] = {}
         self._detached: set[bool] = set()
         self._lifecycle = asyncio.Lock()
@@ -66,6 +75,15 @@ class CameraMedia:
         door = self.coordinator.data.get(self._opener_serial)
         return door.camera if door is not None else None
 
+    def refresh_camera(self) -> MyQCamera | None:
+        """Apply newly discovered camera capabilities to both playback endpoints."""
+        camera = self.camera
+        if camera is not None and self._keypad != camera.is_video_keypad:
+            self._keypad = camera.is_video_keypad
+            if self.live is not None:
+                self.live.update_camera_settings(**self._camera_settings())
+        return camera
+
     @property
     def available(self) -> bool:
         """Check the current camera and opener status."""
@@ -80,7 +98,9 @@ class CameraMedia:
     @property
     def preview(self) -> KeypadPreview | None:
         """Return the shared passive preview for a battery keypad."""
-        if self._keypad and self._preview is None:
+        if not self._keypad:
+            return None
+        if self._preview is None:
             self._preview = KeypadPreview(
                 self.coordinator.hass, self._camera_serial, self._preview_updated
             )
@@ -94,13 +114,19 @@ class CameraMedia:
         """Restore the keypad preview once for all enabled views."""
         async with self._lifecycle:
             self._detached.discard(audio)
-            if not self._listeners and (preview := self.preview) is not None:
-                await preview.load()
-                self._preview_updated()
+            self.refresh_camera()
+            await self._restore_preview()
             self._listeners[audio] = update
 
+    async def _restore_preview(self) -> None:
+        if not self._preview_loaded and (preview := self.preview) is not None:
+            if preview.captured_at is None:
+                await preview.load()
+                self._preview_updated()
+            self._preview_loaded = True
+
     def _preview_updated(self) -> None:
-        if self._preview is not None:
+        if self._keypad and self._preview is not None:
             self.coordinator.keypad_diagnostics.async_set_snapshot_time(
                 self._camera_serial, self._preview.captured_at
             )
@@ -126,17 +152,18 @@ class CameraMedia:
                         await self._preview.close()
                     finally:
                         self._preview = None
+                        self._preview_loaded = False
 
     async def image(self, *, audio: bool) -> bytes | None:
         """Capture at most one JPEG per interval across both views."""
-        camera = self.camera
-        if camera is None or self.is_detached(audio=audio):
-            return None
-        if (preview := self.preview) is not None:
-            return await preview.image()
         async with self._capture_lock:
             if self.is_detached(audio=audio):
                 return None
+            camera = self.refresh_camera()
+            if camera is None:
+                return None
+            if (preview := self.preview) is not None:
+                return await self._preview_image(preview, audio=audio)
             if (
                 self._image is not None
                 and time.monotonic() - self._captured_at < SNAPSHOT_FRAME_INTERVAL
@@ -151,12 +178,20 @@ class CameraMedia:
             self._captured_at = time.monotonic()
             return self._image
 
+    async def _preview_image(self, preview: KeypadPreview, *, audio: bool) -> bytes | None:
+        if self._listeners and not self._preview_loaded:
+            async with self._lifecycle:
+                if self.is_detached(audio=audio):
+                    return None
+                await self._restore_preview()
+        return await preview.image()
+
     async def source_url(self, *, audio: bool) -> str | None:
         """Bind the local endpoint for the selected camera entity."""
         async with self._lifecycle:
             if self.is_detached(audio=audio):
                 return None
-            camera = self.camera
+            camera = self.refresh_camera()
             if camera is None or camera.serial_prefix != "TC":
                 return None
             if self.live is None:
@@ -165,19 +200,24 @@ class CameraMedia:
 
     def _create_stream(self) -> TendLiveStream:
         entry = self.coordinator.config_entry
-        preview = self.preview
         return TendLiveStream(
             _stream_supplier(self._async_stream_target),
             _stream_supplier(self.coordinator.client.async_access_token),
             config=TendConfig(partner_id=TEND_PARTNER_ID, ssl_context=client_context()),
-            idle_seconds=_KEYPAD_IDLE_SECONDS if self._keypad else None,
-            on_snapshot=preview.received if preview else None,
             fallback_target_supplier=(
                 _stream_supplier(self._async_camera_target)
                 if self._opener_serial is not None
                 else None
             ),
             lan_only=bool(entry and entry.options.get(CONF_CAMERA_LAN_ONLY, False)),
+            **self._camera_settings(),
+        )
+
+    def _camera_settings(self) -> _CameraSettings:
+        preview = self.preview
+        return _CameraSettings(
+            idle_seconds=_KEYPAD_IDLE_SECONDS if self._keypad else None,
+            on_snapshot=preview.received if preview else None,
             on_diagnostic=self._runtime_diagnostic if self._keypad else None,
             prepare_on_disconnect=self._keypad,
         )
@@ -186,7 +226,7 @@ class CameraMedia:
         self.coordinator.keypad_diagnostics.async_stream_event(self._camera_serial, event, value)
 
     async def _async_stream_target(self) -> TendCameraTarget:
-        camera = self.camera
+        camera = self.refresh_camera()
         if camera is None:
             raise MyQApiError("Camera is no longer available")
         alias = None

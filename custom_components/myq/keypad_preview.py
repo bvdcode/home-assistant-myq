@@ -123,7 +123,7 @@ class KeypadPreview:
                 image = await self._decode(decoded)
             except OSError, TimeoutError:
                 return
-        if image is not None:
+        if image is not None and self._image is None:
             self._image, self._frame_at = image, float(at)
 
     async def close(self) -> None:

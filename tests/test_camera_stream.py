@@ -13,6 +13,7 @@ from homeassistant.components.camera.prefs import DynamicStreamSettings
 from homeassistant.core import HomeAssistant
 
 from custom_components.myq._vendor.myqcloud import (
+    GarageDoor,
     MyQApiError,
     MyQAuth,
     MyQAuthenticationError,
@@ -323,3 +324,56 @@ async def test_keypad_preparation_preserves_error_category_and_retry_delay(
         await stream.prepare_for_playback()
         assert prepare.await_count == 2
         open_session.assert_awaited_once()
+
+
+@pytest.mark.parametrize("bind_first", [False, True])
+async def test_late_keypad_discovery_shares_wake_on_existing_rtsp_url(
+    coordinator: MagicMock, open_session: AsyncMock, socket_enabled: None, bind_first: bool
+) -> None:
+    del socket_enabled
+    unknown = MyQCamera(KEYPAD.serial_number)
+    door = GarageDoor("account", "door", "Garage", "GDO", "closed", True, camera=unknown)
+    coordinator.data = {door.serial_number: door}
+    media = CameraMedia(coordinator, unknown, door=door)
+    view = MyQCameraEntity(media, audio=True)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def wake(camera: MyQCamera) -> str:
+        assert camera == KEYPAD
+        started.set()
+        await release.wait()
+        return "account:camera"
+
+    coordinator.client.async_prepare_keypad.side_effect = wake
+    try:
+        url = await view.stream_source() if bind_first else None
+        coordinator.data[door.serial_number] = replace(door, camera=KEYPAD)
+        if url is None:
+            url = await view.stream_source()
+        live = media.live
+        assert url is not None and live is not None
+        async with asyncio.timeout(3), RtspViewers() as clients:
+            first = asyncio.create_task(clients.play(url))
+            await started.wait()
+            first.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await first
+            await clients.aclose()
+            await asyncio.gather(*live._rtsp._clients)
+            release.set()
+            assert (await clients.play(url)).status == 200
+            coordinator.client.async_prepare_keypad.assert_awaited_once_with(KEYPAD)
+            open_session.assert_awaited_once()
+            assert live._idle_timeout == 20
+            assert await view.stream_source() == url
+            assert media.preview is not None
+            coordinator.keypad_diagnostics.async_stream_event.assert_any_call(
+                KEYPAD.serial_number, "consumers", 1
+            )
+            with patch.object(KeypadPreview, "_decode", return_value=b"jpeg"):
+                live._on_frame(SPS + PPS + IDR)
+                assert await view.async_camera_image() == b"jpeg"
+            coordinator.client.async_get_camera_image.assert_not_called()
+    finally:
+        release.set()
+        await view.async_will_remove_from_hass()

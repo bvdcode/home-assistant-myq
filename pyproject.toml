@@ -1,6 +1,6 @@
 [tool.myq.libraries]
 myqcloud = "c4ec6de92827c2b3c570cf262bcce1f664cf5fd2"
-tendcam = "70d2082f6deadf7033d29a11f8780104fcdf404b"
+tendcam = "ed9a014e2a50580b8034ebce11ab2b8993e2babe"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
