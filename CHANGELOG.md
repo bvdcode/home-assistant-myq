@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.2.27 (2026-12-18)
+
+Extract the myQ cloud client into a separate library
+
+- Move authentication, device discovery, commands and push notifications to myqcloud.
+- Bundle a pinned version of myqcloud with the integration during release builds.
+- Preserve existing device behavior and update scheduling.
+
+
 ## v0.2.26 (2026-12-14)
 
 Add Video Keypad doorbell events
