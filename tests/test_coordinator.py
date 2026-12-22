@@ -10,9 +10,7 @@ from aiohttp import ClientConnectionError, ClientSession
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-from custom_components.myq._vendor.myqcloud import (
+from myqcloud import (
     GarageDoor,
     MyQApiError,
     MyQAuthenticationError,
@@ -20,7 +18,9 @@ from custom_components.myq._vendor.myqcloud import (
     MyQClient,
     MyQDevices,
 )
-from custom_components.myq._vendor.myqcloud.push_receiver import DoorPushEvent
+from myqcloud.push_receiver import DoorPushEvent
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
 from custom_components.myq.const import (
     COMMAND_UPDATE_INITIAL_INTERVAL,
     COMMAND_UPDATE_INTERVAL,
@@ -174,6 +174,27 @@ async def test_failed_poll_keeps_the_latest_keypad_push(
     client.async_get_devices.assert_awaited_once()
 
 
+async def test_failed_poll_only_confirms_doors_with_new_pushes(
+    command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = command_updates
+    coordinator.data["door-2"] = replace(DOOR, serial_number="door-2")
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "open", 100))
+    coordinator.async_apply_door_push(DoorPushEvent("door-2", "account-1", "open", 100))
+
+    async def fail_after_push() -> MyQDevices:
+        coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "closed", 101))
+        raise ClientConnectionError
+
+    client.async_get_devices.side_effect = fail_after_push
+    await coordinator.async_refresh()
+
+    assert coordinator.door_position_available("door-1")
+    assert coordinator.data["door-1"].door_state == "closed"
+    assert not coordinator.door_position_available("door-2")
+    client.async_get_devices.assert_awaited_once()
+
+
 @pytest.mark.parametrize(
     ("during_account_discovery", "expected_state"), [(True, "closed"), (False, "open")]
 )
@@ -206,7 +227,7 @@ async def test_poll_orders_push_against_the_device_request(
     coordinator = MyQDataUpdateCoordinator(hass, MockConfigEntry(), client)
     coordinator.data = {DOOR.serial_number: DOOR}
 
-    with patch("custom_components.myq._vendor.myqcloud.client.time", return_value=101):
+    with patch("myqcloud.client.time", return_value=101):
         await coordinator.async_refresh()
     coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "open", 100))
     assert coordinator.data["door-1"].door_state == expected_state
@@ -504,4 +525,43 @@ async def test_camera_inventory_updates_without_door_changes(hass: HomeAssistant
         assert coordinator.cameras[camera.serial_number].online is False
     finally:
         unsubscribe()
+        await coordinator.async_shutdown()
+
+
+@pytest.mark.parametrize("attached", [False, True])
+async def test_partial_inventory_keeps_only_confirmed_camera_models(
+    hass: HomeAssistant, attached: bool
+) -> None:
+    keypad = MyQCamera("TC-0007-20000001", True, "vkp-camera")
+    other = MyQCamera("TC-0007-20000002", True)
+    entry = MockConfigEntry(domain="myq")
+    entry.add_to_hass(hass)
+    client = MagicMock()
+    client.async_get_devices = AsyncMock()
+    coordinator = MyQDataUpdateCoordinator(hass, entry, client)
+
+    async def discover(camera: MyQCamera) -> MyQCamera | None:
+        inventory = (
+            MyQDevices(doors=(replace(DOOR, camera=camera),))
+            if attached
+            else MyQDevices(cameras=(camera,))
+        )
+        client.async_get_devices.return_value = inventory
+        await coordinator.async_refresh()
+        if attached:
+            return coordinator.data[DOOR.serial_number].camera
+        return coordinator.cameras[camera.serial_number]
+
+    try:
+        assert await discover(keypad) == keypad
+        partial = replace(keypad, device_model=None, online=False, name="Side")
+        assert await discover(partial) == replace(partial, device_model=keypad.device_model)
+        assert keypad.serial_number in coordinator.keypad_devices
+        assert await discover(other) == other
+        assert other.serial_number not in coordinator.keypad_devices
+        corrected = replace(keypad, device_model="Integrated camera")
+        assert await discover(corrected) == corrected
+        assert keypad.serial_number not in coordinator.keypad_devices
+        assert client.async_get_devices.await_count == 4
+    finally:
         await coordinator.async_shutdown()

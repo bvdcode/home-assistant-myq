@@ -6,16 +6,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from myqcloud import MyQCamera
 
-from custom_components.myq._vendor.myqcloud import MyQCamera
 from custom_components.myq.camera import MyQCameraEntity
+from custom_components.myq.camera_media import CameraMedia
 from custom_components.myq.keypad_preview import KeypadPreview
-from custom_components.myq.tend_stream import TendLiveStream
 
 SPS = b"\0\0\0\1\x67synthetic-sps"
 PPS = b"\0\0\0\1\x68synthetic-pps"
 IDR = b"\0\0\0\1\x65synthetic-idr"
-PFRAME = b"\0\0\0\1\x61synthetic-pframe"
 JPEG = b"\xff\xd8synthetic-jpeg"
 KEYPAD = MyQCamera("TC-0007-20000001", True, "vkp-camera")
 
@@ -27,32 +26,12 @@ async def test_keypad_preview_requests_do_not_authorize_poll_or_start_live(
     coordinator.cameras = {KEYPAD.serial_number: KEYPAD}
     coordinator.client.async_get_camera_image = AsyncMock()
     coordinator.client.async_access_token = AsyncMock()
-    camera = MyQCameraEntity(coordinator, KEYPAD)
+    camera = MyQCameraEntity(CameraMedia(coordinator, KEYPAD))
     for _ in range(3):
         assert await camera.async_camera_image() is None
-    assert camera._live_stream is None
+    assert camera._media.live is None
     coordinator.client.async_get_camera_image.assert_not_awaited()
     coordinator.client.async_access_token.assert_not_awaited()
-
-
-async def test_keyframe_cache_has_parameter_sets_and_does_not_subscribe() -> None:
-    callback = MagicMock()
-    token = AsyncMock()
-    stream = TendLiveStream(AsyncMock(), token, idle_seconds=20, on_snapshot=callback)
-    assert not bool(stream.snapshot_frame)
-    stream._on_frame(IDR)
-    stream._on_frame(SPS)
-    stream._on_frame(PPS)
-    stream._on_frame(PFRAME)
-    assert not bool(stream.snapshot_frame)
-    stream._on_frame(IDR)
-    assert stream.snapshot_frame == SPS + PPS + IDR
-    callback.assert_called_once_with(SPS + PPS + IDR)
-    stream._on_frame(PFRAME)
-    stream._on_frame(b"")
-    assert stream.snapshot_frame == SPS + PPS + IDR
-    token.assert_not_awaited()
-    await stream.close()
 
 
 async def test_preview_survives_reload_and_shares_local_conversion(hass: HomeAssistant) -> None:
@@ -118,3 +97,48 @@ async def test_cancelled_conversion_reaps_decoder(hass: HomeAssistant) -> None:
         await preview.image()
     process.kill.assert_called_once()
     process.wait.assert_awaited_once()
+
+
+async def test_final_pending_snapshot_updates_the_sensor_on_detach(hass: HomeAssistant) -> None:
+    coordinator = MagicMock(hass=hass, cameras={KEYPAD.serial_number: KEYPAD})
+    media = CameraMedia(coordinator, KEYPAD)
+    listener = MagicMock()
+    await media.attach(audio=False, update=listener)
+    preview = media.preview
+    assert preview is not None
+    publish = coordinator.keypad_diagnostics.async_set_snapshot_time
+    with patch.object(preview, "_decode", return_value=JPEG):
+        preview.received(SPS + PPS + IDR)
+        assert await preview.image() == JPEG
+        publish.reset_mock()
+        listener.reset_mock()
+        preview.received(SPS + PPS + IDR + b"second")
+        await media.detach(audio=False)
+
+    restored = KeypadPreview(hass, KEYPAD.serial_number)
+    await restored.load()
+    assert restored.captured_at is not None
+    publish.assert_called_once_with(KEYPAD.serial_number, restored.captured_at)
+    listener.assert_not_called()
+
+
+async def test_late_keypad_views_restore_one_local_preview(hass: HomeAssistant) -> None:
+    unknown = MyQCamera(KEYPAD.serial_number)
+    coordinator = MagicMock(hass=hass, cameras={unknown.serial_number: unknown})
+    media = CameraMedia(coordinator, unknown)
+    await media.attach(audio=False, update=MagicMock())
+    await media.attach(audio=True, update=MagicMock())
+    coordinator.cameras[unknown.serial_number] = KEYPAD
+    stored = {"jpeg": base64.b64encode(JPEG).decode(), "at": 1.0}
+    try:
+        with patch(
+            "custom_components.myq.keypad_preview.Store.async_load", return_value=stored
+        ) as load:
+            images = await asyncio.gather(media.image(audio=False), media.image(audio=True))
+            assert tuple(images) == (JPEG, JPEG)
+            load.assert_awaited_once()
+            coordinator.client.async_get_camera_image.assert_not_called()
+            coordinator.client.async_prepare_keypad.assert_not_called()
+    finally:
+        await media.detach(audio=True)
+        await media.detach(audio=False)

@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "Kamera"
+      },
+      "camera_with_audio": {
+        "name": "Kamera z dźwiękiem"
       }
     },
     "button": {
@@ -225,6 +228,9 @@
     "command_failed": {
       "message": "Polecenie MyQ dla bramy garażowej nie powiodło się."
     },
+    "camera_stream_failed": {
+      "message": "Nie udało się uruchomić transmisji na żywo z kamery MyQ."
+    },
     "camera_image_failed": {
       "message": "Nie udało się pobrać zdjęcia z kamery MyQ."
     },
@@ -247,10 +253,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Transmisja obrazu z kamery",
-        "description": "Wymaga, aby obraz na żywo pochodził z prywatnego adresu IP kamery w sieci lokalnej. Autoryzacja i nawiązanie połączenia nadal wymagają dostępu do chmury. Jeśli kamera jest niedostępna w sieci lokalnej, odtwarzanie kończy się niepowodzeniem bez użycia publicznego adresu. Zmiana tej opcji zamyka aktywne sesje kamery. Zdjęcia nadal są pobierane z chmury.",
+        "title": "Połączenie z kamerą",
+        "description": "Po włączeniu tej opcji obraz na żywo oraz dźwięk z kamery i mikrofonu są przesyłane wyłącznie przez prywatny adres IP kamery. Jeśli ten adres jest nieosiągalny, podgląd na żywo jest niedostępny. Autoryzacja, nawiązywanie połączenia i pobieranie zdjęć nadal wymagają dostępu do chmury. Zmiana tego ustawienia kończy aktywne sesje kamery.",
         "data": {
-          "camera_lan_only": "Odbieraj obraz na żywo tylko przez sieć lokalną"
+          "camera_lan_only": "Przesyłaj obraz i dźwięk na żywo tylko przez sieć lokalną"
         }
       }
     }

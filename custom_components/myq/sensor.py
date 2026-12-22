@@ -14,8 +14,8 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from myqcloud import GarageDoor, MyQCamera
 
-from ._vendor.myqcloud import GarageDoor, MyQCamera
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import MyQEntity, myq_device_info
 from .keypad_sensor import KEYPAD_SENSORS, MyQKeypadSensor

@@ -9,8 +9,8 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from myqcloud import GarageDoor, MyQCamera
 
-from ._vendor.myqcloud import GarageDoor, MyQCamera
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import MyQEntity
 from .keypad_entity import MyQKeypadEntity

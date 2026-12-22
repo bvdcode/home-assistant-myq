@@ -5,8 +5,8 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from myqcloud import MyQError
 
-from ._vendor.myqcloud import MyQError
 from .const import DOMAIN
 from .keypad_entity import MyQKeypadEntity
 from .runtime import MyQConfigEntry

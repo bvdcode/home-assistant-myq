@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "Kamera"
+      },
+      "camera_with_audio": {
+        "name": "Kamera med lyd"
       }
     },
     "button": {
@@ -225,6 +228,9 @@
     "command_failed": {
       "message": "MyQ-kommandoen for garasjeporten mislyktes."
     },
+    "camera_stream_failed": {
+      "message": "Kunne ikke starte direktesendingen fra MyQ-kameraet."
+    },
     "camera_image_failed": {
       "message": "Kunne ikke hente et øyeblikksbilde fra MyQ-kameraet."
     },
@@ -247,10 +253,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Videooverføring fra kamera",
-        "description": "Krev at video kommer fra kameraets private IP-adresse i lokalnettet. Autorisering og opprettelse av tilkoblingen via skyen er fortsatt nødvendig. Hvis tilkoblingen i lokalnettet ikke er tilgjengelig, mislykkes avspillingen i stedet for å bruke en offentlig tilkoblingskandidat. Endring av dette alternativet lukker aktive kameraøkter. Innstillingen gjelder bare direktevideo; øyeblikksbilder bruker fortsatt skyen.",
+        "title": "Kameratilkobling",
+        "description": "Når innstillingen er aktivert, brukes bare kameraets private IP-adresse til direktevideo og lyd fra kameraet og mikrofonen. Hvis adressen ikke kan nås, er direktesendingen utilgjengelig. Godkjenning, opprettelse av tilkoblingen og øyeblikksbilder bruker fortsatt skyen. Hvis du endrer innstillingen, avsluttes aktive kameraøkter.",
         "data": {
-          "camera_lan_only": "Krev kameravideo kun via lokalnettet"
+          "camera_lan_only": "Overfør direktevideo og lyd bare via lokalnettet"
         }
       }
     }

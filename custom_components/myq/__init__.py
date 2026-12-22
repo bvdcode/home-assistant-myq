@@ -8,8 +8,8 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, Co
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from myqcloud import MyQApiError, MyQAuth, MyQAuthenticationError, MyQClient, OAuthTokens
 
-from ._vendor.myqcloud import MyQApiError, MyQAuth, MyQAuthenticationError, MyQClient, OAuthTokens
 from .const import CONF_TOKENS, DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
 from .keypad_preview import KeypadPreview
@@ -80,13 +80,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: MyQConfigEntry) -> bool:
             translation_domain=DOMAIN,
             translation_key="api_error",
         ) from error
-
-    serials = set(entry.data.get("preview_serials", ()))
-    serials.update(coordinator.keypad_devices)
-    if serials != set(entry.data.get("preview_serials", ())):
-        hass.config_entries.async_update_entry(
-            entry, data={**entry.data, "preview_serials": sorted(serials)}
-        )
 
     settings = OpenerSettingsCoordinator(hass, entry, coordinator)
     entry.runtime_data = MyQRuntimeData(client=client, coordinator=coordinator, settings=settings)

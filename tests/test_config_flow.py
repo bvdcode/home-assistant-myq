@@ -7,9 +7,7 @@ from aiohttp import ClientConnectionError, ClientSession
 from homeassistant import config_entries, data_entry_flow
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.translation import async_get_translations
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-from custom_components.myq._vendor.myqcloud import (
+from myqcloud import (
     MFA_METHOD_EMAIL,
     MFA_METHOD_SMS,
     GarageDoor,
@@ -19,7 +17,7 @@ from custom_components.myq._vendor.myqcloud import (
     MyQLoginSession,
     OAuthTokens,
 )
-from custom_components.myq._vendor.myqcloud.exceptions import (
+from myqcloud.exceptions import (
     MyQAuthorizationDeniedError,
     MyQCloudflareChallengeError,
     MyQInvalidCallbackError,
@@ -27,6 +25,8 @@ from custom_components.myq._vendor.myqcloud.exceptions import (
     MyQInvalidMfaError,
     MyQUnsupportedAuthPageError,
 )
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
 from custom_components.myq.const import CONF_EMAIL, CONF_MFA_METHOD, CONF_TOKENS, DOMAIN
 
 from .http import FakeResponse, FakeSession

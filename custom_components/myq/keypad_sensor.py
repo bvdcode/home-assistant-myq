@@ -1,14 +1,16 @@
 """Keypad diagnostics read only local cache; entity updates never wake or poll it."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
 from homeassistant.helpers.typing import StateType
+from myqcloud import MyQCamera
 
-from ._vendor.myqcloud import MyQCamera
 from .coordinator import MyQDataUpdateCoordinator
 from .keypad_entity import MyQKeypadEntity
+from .keypad_state import KeypadState
 
 KEYPAD_SENSORS = (
     "battery",
@@ -27,6 +29,26 @@ ENUM_OPTIONS = {
     "power_state": ["fp", "lpds"],
     "session_state": ["idle", "connecting", "streaming", "error"],
     "transport": ["idle", "lan", "p2p", "cloud_relay"],
+}
+
+type KeypadValueReader = Callable[[KeypadState], StateType | datetime | None]
+
+KEYPAD_VALUE_READERS: dict[str, KeypadValueReader] = {
+    "battery": lambda state: state.power.battery_percent if state.power else None,
+    "power_state": lambda state: (
+        state.power.sleep_mode.lower()
+        if state.power is not None and state.power.sleep_mode is not None
+        else None
+    ),
+    "power_sample_time": lambda state: (
+        datetime.fromtimestamp(state.power.sampled_at, UTC) if state.power else None
+    ),
+    "transport": lambda state: None if state.transport == "unknown" else state.transport,
+    "session_state": lambda state: state.phase,
+    "session_errors": lambda state: state.session_errors,
+    "startup_time": lambda state: state.first_frame_seconds,
+    "active_consumers": lambda state: state.active_consumers,
+    "credential_renewals": lambda state: state.credential_renewals,
 }
 
 
@@ -68,28 +90,10 @@ class MyQKeypadSensor(MyQKeypadEntity, SensorEntity):
     @property
     def native_value(self) -> StateType | datetime:
         """Read the selected measurement from the shared keypad cache."""
-        state = self.keypad_state
-        power = state.power
-        match self.key:
-            case "battery":
-                return power.battery_percent if power else None
-            case "power_state":
-                return power.sleep_mode.lower() if power and power.sleep_mode else None
-            case "power_sample_time":
-                return datetime.fromtimestamp(power.sampled_at, UTC) if power else None
-            case "transport":
-                return None if state.transport == "unknown" else state.transport
-            case "session_state":
-                return state.phase
-            case "session_errors":
-                return state.session_errors
-            case "startup_time":
-                return state.first_frame_seconds
-            case "active_consumers":
-                return state.active_consumers
-            case "credential_renewals":
-                return state.credential_renewals
-        return None
+        reader = KEYPAD_VALUE_READERS.get(self.key)
+        if reader is None:
+            return None
+        return reader(self.keypad_state)
 
     @property
     def extra_state_attributes(self) -> dict[str, str | float | None] | None:

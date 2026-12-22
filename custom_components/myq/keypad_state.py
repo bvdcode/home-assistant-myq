@@ -3,7 +3,7 @@
 import time
 from dataclasses import dataclass
 
-from ._vendor.myqcloud import KeypadPower
+from myqcloud import KeypadPower
 
 
 @dataclass(slots=True)

@@ -5,8 +5,8 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from myqcloud import GarageDoor, MyQError, OpenerSetting
 
-from ._vendor.myqcloud import GarageDoor, MyQError, OpenerSetting
 from .const import DOMAIN
 from .entity import MyQEntity
 from .runtime import MyQConfigEntry

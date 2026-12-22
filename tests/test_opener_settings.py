@@ -12,14 +12,14 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.setup import async_setup_component
-
-from custom_components.myq._vendor.myqcloud import MyQAuth, MyQClient, MyQDevices, OpenerSetting
-from custom_components.myq._vendor.myqcloud.exceptions import (
+from myqcloud import MyQAuth, MyQClient, MyQDevices, OpenerSetting
+from myqcloud.exceptions import (
     MyQApiError,
     MyQAuthenticationError,
     MyQRateLimitError,
     MyQUnsupportedDeviceError,
 )
+
 from custom_components.myq.const import DOMAIN
 from custom_components.myq.coordinator import MyQDataUpdateCoordinator
 from custom_components.myq.runtime import MyQRuntimeData

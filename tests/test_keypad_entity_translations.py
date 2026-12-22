@@ -6,10 +6,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from myqcloud import MyQCamera, MyQDevices
+from myqcloud.keypad_power import POWER_MAX_AGE, KeypadPower
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.myq._vendor.myqcloud import MyQCamera, MyQDevices
-from custom_components.myq._vendor.myqcloud.keypad_power import POWER_MAX_AGE, KeypadPower
 from custom_components.myq.const import CONF_EMAIL, CONF_MFA_METHOD, CONF_TOKENS, DOMAIN
 
 

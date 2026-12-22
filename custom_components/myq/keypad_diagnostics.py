@@ -8,9 +8,9 @@ from datetime import datetime
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
+from myqcloud import MyQApiError, MyQCamera
+from myqcloud.keypad_power import POWER_MAX_AGE, KeypadPower
 
-from ._vendor.myqcloud import MyQApiError, MyQCamera
-from ._vendor.myqcloud.keypad_power import POWER_MAX_AGE, KeypadPower
 from .const import DOMAIN
 from .keypad_state import KeypadState
 

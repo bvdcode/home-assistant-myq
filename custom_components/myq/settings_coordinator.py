@@ -10,15 +10,15 @@ from aiohttp import ClientError
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-
-from ._vendor.myqcloud import GarageDoor, OpenerSetting
-from ._vendor.myqcloud.exceptions import (
+from myqcloud import GarageDoor, OpenerSetting
+from myqcloud.exceptions import (
     MyQApiError,
     MyQAuthenticationError,
     MyQError,
     MyQRateLimitError,
     MyQUnsupportedDeviceError,
 )
+
 from .const import DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
 from .runtime import MyQConfigEntry

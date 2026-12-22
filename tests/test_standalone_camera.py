@@ -13,24 +13,21 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-from custom_components.myq._vendor.myqcloud import (
+from myqcloud import (
     MFA_METHOD_EMAIL,
     GarageDoor,
     MyQCamera,
     MyQDevices,
 )
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from tendcam import TendCameraTarget, TendConfig, TendSession
+from tendcam.protocol import CameraTargetSupplier
+
 from custom_components.myq.camera import MyQCameraEntity
-from custom_components.myq.const import (
-    CONF_EMAIL,
-    CONF_MFA_METHOD,
-    CONF_TOKENS,
-    DOMAIN,
-)
+from custom_components.myq.camera_media import CameraMedia
+from custom_components.myq.const import CONF_EMAIL, CONF_MFA_METHOD, CONF_TOKENS, DOMAIN
 from custom_components.myq.keypad_preview import KeypadPreview
 from custom_components.myq.runtime import MyQRuntimeData
-from custom_components.myq.tend_protocol import CameraTargetSupplier, TendCameraTarget
 
 FIRST = MyQCamera("TC-0007-20000001", True, "vkp-camera", "Front entrance")
 SECOND = MyQCamera("TC-0007-20000002", True, "vkp-camera", "Side entrance")
@@ -46,11 +43,13 @@ async def test_standalone_targets_are_resolved_independently() -> None:
     coordinator.client.async_prepare_keypad = AsyncMock(
         side_effect=["account:mac1", "account:mac2"]
     )
-    first = MyQCameraEntity(coordinator, FIRST)
-    second = MyQCameraEntity(coordinator, SECOND)
+    first = MyQCameraEntity(CameraMedia(coordinator, FIRST))
+    second = MyQCameraEntity(CameraMedia(coordinator, SECOND))
 
-    assert await first._async_stream_target() == TendCameraTarget(destination="account:mac1")
-    assert await second._async_stream_target() == TendCameraTarget(destination="account:mac2")
+    assert await first._media._async_stream_target() == TendCameraTarget(destination="account:mac1")
+    assert await second._media._async_stream_target() == TendCameraTarget(
+        destination="account:mac2"
+    )
     assert coordinator.client.async_prepare_keypad.await_args_list[0].args == (FIRST,)
     assert coordinator.client.async_prepare_keypad.await_args_list[1].args == (SECOND,)
     assert first.unique_id != second.unique_id
@@ -64,10 +63,10 @@ async def test_unavailable_and_non_tc_cameras_do_not_start_video() -> None:
     coordinator = MagicMock()
     coordinator.data = {}
     coordinator.cameras = {camera.serial_number: camera}
-    entity = MyQCameraEntity(coordinator, camera)
+    entity = MyQCameraEntity(CameraMedia(coordinator, camera))
     assert entity.supported_features == 0
     assert await entity.stream_source() is None
-    entity = MyQCameraEntity(coordinator, FIRST)
+    entity = MyQCameraEntity(CameraMedia(coordinator, FIRST))
     assert entity.available is False
     assert await entity.stream_source() is None
     assert await entity.async_camera_image() is None
@@ -200,6 +199,8 @@ async def test_two_live_streams_keep_distinct_camera_targets(
 
     from aiohttp import ClientSession
 
+    from tests.rtsp import RtspViewers
+
     del socket_enabled
     coordinator = MagicMock(hass=hass)
     coordinator.config_entry = None
@@ -217,9 +218,11 @@ async def test_two_live_streams_keep_distinct_camera_targets(
         token: str,
         on_frame: Callable[[bytes], None],
         *,
+        config: TendConfig,
         lan_only: bool,
         fallback_target_supplier: CameraTargetSupplier | None,
     ) -> MagicMock:
+        assert isinstance(config, TendConfig)
         assert fallback_target_supplier is None
         assert not lan_only
         assert token == "token"
@@ -229,18 +232,21 @@ async def test_two_live_streams_keep_distinct_camera_targets(
         sessions.append(session)
         return session
 
-    entities = [MyQCameraEntity(coordinator, camera) for camera in (FIRST, SECOND)]
+    entities = [
+        MyQCameraEntity(CameraMedia(coordinator, FIRST)),
+        MyQCameraEntity(CameraMedia(coordinator, SECOND), audio=True),
+    ]
     with (
         patch.object(KeypadPreview, "_decode", return_value=IMAGE),
-        patch("custom_components.myq.tend_stream.TendSession.open", side_effect=open_session),
+        patch.object(TendSession, "open", side_effect=open_session),
     ):
         try:
             urls = [await entity.stream_source() for entity in entities]
             assert urls[0] is not None and urls[1] is not None
             assert urls[0] != urls[1]
-            async with ClientSession() as client:
-                first = await client.get(urls[0])
-                second = await client.get(urls[1])
+            async with ClientSession() as http, RtspViewers() as client:
+                first = await http.get(urls[0])
+                second = await client.play(urls[1])
                 sps = b"\x00\x00\x01\x67s"
                 pps = b"\x00\x00\x01\x68p"
                 first_frame = b"\x00\x00\x01\x65first"
@@ -252,10 +258,7 @@ async def test_two_live_streams_keep_distinct_camera_targets(
                 assert (
                     await asyncio.wait_for(first.content.readexactly(len(expected)), 1) == expected
                 )
-                expected = sps + pps + second_frame
-                assert (
-                    await asyncio.wait_for(second.content.readexactly(len(expected)), 1) == expected
-                )
+                assert await second.video(3) == [sps[3:], pps[3:], second_frame[3:]]
                 first.close()
                 second.close()
         finally:
@@ -274,14 +277,16 @@ async def test_keypad_idle_source_and_snapshot_then_exact_alias_when_power_respo
     coordinator.client.async_prepare_keypad = AsyncMock(return_value=None)
     coordinator.client.async_get_camera_alias = AsyncMock(return_value="account:mac1")
     coordinator.client.async_get_camera_image = AsyncMock(return_value=IMAGE)
-    entity = MyQCameraEntity(coordinator, FIRST)
-    with patch("custom_components.myq.camera.TendLiveStream") as factory:
-        factory.return_value.source_url = AsyncMock(return_value="http://127.0.0.1/video")
+    entity = MyQCameraEntity(CameraMedia(coordinator, FIRST))
+    with patch("custom_components.myq.camera_media.TendLiveStream") as factory:
+        factory.return_value.source_url = AsyncMock(return_value="http://127.0.0.1:1234/video.h264")
         await entity.stream_source()
         assert factory.call_args.kwargs["prepare_on_disconnect"] is True
     assert await entity.async_camera_image() is None
     coordinator.client.async_get_camera_image.assert_not_awaited()
     coordinator.client.async_prepare_keypad.assert_not_awaited()
-    assert await entity._async_stream_target() == TendCameraTarget(destination="account:mac1")
+    assert await entity._media._async_stream_target() == TendCameraTarget(
+        destination="account:mac1"
+    )
     coordinator.client.async_prepare_keypad.assert_awaited_once_with(FIRST)
     coordinator.client.async_get_camera_alias.assert_awaited_once_with(FIRST)

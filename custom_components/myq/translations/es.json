@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "Cámara"
+      },
+      "camera_with_audio": {
+        "name": "Cámara con audio"
       }
     },
     "button": {
@@ -225,6 +228,9 @@
     "command_failed": {
       "message": "El comando de MyQ para la puerta de garaje ha fallado."
     },
+    "camera_stream_failed": {
+      "message": "No se pudo iniciar la transmisión en directo de la cámara MyQ."
+    },
     "camera_image_failed": {
       "message": "No se pudo obtener la imagen de la cámara MyQ."
     },
@@ -247,10 +253,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Transmisión de vídeo de la cámara",
-        "description": "Exige que el vídeo en directo proceda de la dirección IP privada de la cámara en la red local. La autorización y el establecimiento de la conexión siguen requiriendo acceso a la nube. Si no se puede acceder a la cámara por la red local, la reproducción falla sin usar una dirección pública. Cambiar esta opción cierra las sesiones de cámara activas. Las imágenes fijas se siguen obteniendo de la nube.",
+        "title": "Conexión de la cámara",
+        "description": "Al activar esta opción, el vídeo en directo y el audio de la cámara y del micrófono solo se transmiten a través de la dirección IP privada de la cámara. Si la dirección no está disponible, no se podrá reproducir la transmisión en directo. La autorización, el establecimiento de la conexión y las capturas siguen usando la nube. Cambiar esta opción cierra las sesiones activas de la cámara.",
         "data": {
-          "camera_lan_only": "Usar solo la red local para el vídeo en directo"
+          "camera_lan_only": "Transmitir vídeo y audio en directo solo por la red local"
         }
       }
     }

@@ -7,6 +7,8 @@ Contributions are welcome through GitHub issues and pull requests.
 This repository contains the Home Assistant entities, setup flow and update scheduling.
 The [myqcloud](https://github.com/bvdcode/myqcloud) Python package handles myQ
 authentication, device discovery, commands and push messages.
+The [tendcam](https://github.com/bvdcode/tendcam) package handles TC camera
+signaling, media transport, HTTP H.264 video and RTSP two-way audio.
 
 Out of scope:
 
@@ -40,18 +42,17 @@ Use Python 3.14 or newer and install the test dependencies:
 
 ```bash
 python -m pip install -r requirements_test.txt
-python scripts/bundle_libraries.py
 ```
 
-The build copies the library revisions pinned in `pyproject.toml` into the integration.
-Run `python scripts/bundle_libraries.py --local ..` to read the same commits from
-sibling repositories. Change library code in its own repository and update the pin here.
+The integration installs `myqcloud` and `tendcam` directly from pinned GitHub
+commits declared in `manifest.json` and `requirements_test.txt`. Change library
+code in its own repository and update those pins here after publishing the commit.
 
 Before opening a pull request, run:
 
 ```bash
 ruff check .
 ruff format --check .
-mypy custom_components/myq tests scripts
+mypy custom_components/myq tests
 pytest
 ```

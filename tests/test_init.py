@@ -13,16 +13,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
-
-from custom_components.myq._vendor.myqcloud import (
+from myqcloud import (
     MFA_METHOD_EMAIL,
     GarageDoor,
     MyQAuthenticationError,
     MyQDevices,
     OAuthTokens,
 )
-from custom_components.myq._vendor.myqcloud.push_receiver import DoorPushEvent
+from myqcloud.push_receiver import DoorPushEvent
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+
 from custom_components.myq.const import (
     COMMAND_UPDATE_INITIAL_INTERVAL,
     COMMAND_UPDATE_INTERVAL,

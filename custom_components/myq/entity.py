@@ -1,7 +1,7 @@
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from myqcloud import GarageDoor
 
-from ._vendor.myqcloud import GarageDoor
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import MyQDataUpdateCoordinator
 

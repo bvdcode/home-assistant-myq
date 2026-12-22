@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "Camera"
+      },
+      "camera_with_audio": {
+        "name": "Camera met geluid"
       }
     },
     "button": {
@@ -225,6 +228,9 @@
     "command_failed": {
       "message": "De MyQ-opdracht voor de garagedeur is mislukt."
     },
+    "camera_stream_failed": {
+      "message": "De livestream van de MyQ-camera kon niet worden gestart."
+    },
     "camera_image_failed": {
       "message": "De momentopname van de MyQ-camera kon niet worden opgehaald."
     },
@@ -247,10 +253,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "Videoverbinding van de camera",
-        "description": "Vereis dat livevideo afkomstig is van het privé-IP-adres van de camera op het lokale netwerk. Voor autorisatie en het opzetten van de verbinding blijft toegang tot de cloud nodig. Als de camera niet bereikbaar is op het lokale netwerk, mislukt het afspelen zonder een openbaar adres te gebruiken. Als je deze instelling wijzigt, worden actieve camerasessies gesloten. Momentopnamen komen nog steeds uit de cloud.",
+        "title": "Cameraverbinding",
+        "description": "Als deze optie is ingeschakeld, gebruiken livevideo, camerageluid en microfoongeluid alleen het privé-IP-adres van de camera. Als dat adres onbereikbaar is, kun je geen livebeelden bekijken. Autorisatie, het opzetten van de verbinding en momentopnamen verlopen nog steeds via de cloud. Als je deze instelling wijzigt, worden actieve camerasessies gesloten.",
         "data": {
-          "camera_lan_only": "Livevideo alleen via het lokale netwerk toestaan"
+          "camera_lan_only": "Livevideo en geluid alleen via het lokale netwerk versturen"
         }
       }
     }

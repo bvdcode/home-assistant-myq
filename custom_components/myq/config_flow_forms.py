@@ -2,8 +2,8 @@ from typing import Final, TypedDict
 
 import voluptuous as vol
 from homeassistant.helpers import selector
+from myqcloud import MFA_METHOD_EMAIL, MFA_METHOD_SMS
 
-from ._vendor.myqcloud import MFA_METHOD_EMAIL, MFA_METHOD_SMS
 from .const import CONF_MFA_METHOD, DEFAULT_MFA_METHOD
 
 

@@ -6,9 +6,9 @@ import pytest
 from aiohttp import ClientConnectionError
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from myqcloud import MyQDevices, MyQRateLimitError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.myq._vendor.myqcloud import MyQDevices, MyQRateLimitError
 from custom_components.myq.coordinator import MyQDataUpdateCoordinator
 
 

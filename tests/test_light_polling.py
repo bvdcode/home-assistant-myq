@@ -10,9 +10,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from aiohttp import ClientConnectionError
 from homeassistant.core import HomeAssistant
+from myqcloud import GarageDoor, MyQClient, MyQDevices, MyQLight
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.myq._vendor.myqcloud import GarageDoor, MyQClient, MyQDevices, MyQLight
 from custom_components.myq.const import (
     COMMAND_UPDATE_INITIAL_INTERVAL,
     COMMAND_UPDATE_TIMEOUT,

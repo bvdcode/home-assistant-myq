@@ -194,6 +194,9 @@
     "camera": {
       "camera": {
         "name": "摄像头"
+      },
+      "camera_with_audio": {
+        "name": "带音频的摄像头"
       }
     },
     "button": {
@@ -225,6 +228,9 @@
     "command_failed": {
       "message": "MyQ 车库门命令执行失败。"
     },
+    "camera_stream_failed": {
+      "message": "无法启动 MyQ 摄像头的实时视频流。"
+    },
     "camera_image_failed": {
       "message": "无法获取 MyQ 摄像头的快照。"
     },
@@ -247,10 +253,10 @@
   "options": {
     "step": {
       "init": {
-        "title": "摄像头视频传输",
-        "description": "要求实时视频来自摄像头在局域网内的私有 IP 地址。授权和建立连接仍需访问云端。如果无法通过局域网连接摄像头，播放将失败，不会改用公网地址。更改此设置会关闭当前的摄像头会话。快照仍从云端获取。",
+        "title": "摄像头连接",
+        "description": "启用后，实时视频、摄像头采集的声音和麦克风语音都只通过摄像头的私有 IP 地址传输。如果无法访问该地址，就无法观看直播。授权、建立连接和获取快照仍需使用云服务。更改此设置会关闭当前的摄像头会话。",
         "data": {
-          "camera_lan_only": "仅允许通过局域网传输实时视频"
+          "camera_lan_only": "仅通过局域网传输实时视频和音频"
         }
       }
     }

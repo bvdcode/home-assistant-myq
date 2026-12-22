@@ -8,8 +8,8 @@ from homeassistant.components.cover import CoverDeviceClass
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from myqcloud import GarageDoor, MyQApiError, MyQAuthenticationError
 
-from custom_components.myq._vendor.myqcloud import GarageDoor, MyQApiError, MyQAuthenticationError
 from custom_components.myq.const import DOMAIN
 from custom_components.myq.cover import MyQGarageDoor
 
