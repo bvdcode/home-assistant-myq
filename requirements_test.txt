@@ -1,9 +1,9 @@
 av==19.1.0
 ha-ffmpeg==3.2.2
 mypy==2.5.0
-myqcloud @ git+https://github.com/bvdcode/myqcloud.git@8ec1cc933514f4b1d1eee81ae978157eef72db55
+myqcloud @ git+https://github.com/bvdcode/myqcloud.git@639d321
 PyTurboJPEG==2.6.1
 pytest-homeassistant-custom-component==0.13.348
 ruff==0.17.8
-tendcam==0.1.0
+tendcam==1.0.0
 types-protobuf==7.37.0.20261218
