@@ -13,6 +13,35 @@ def auto_enable_custom_integrations(
     del enable_custom_integrations
 
 
+@pytest.fixture(autouse=True, scope="session")
+def mock_bluetooth_adapters() -> Generator[None]:
+    with (
+        patch(
+            "habluetooth.channels.bluez.MGMTBluetoothCtl.setup",
+            AsyncMock(side_effect=OSError),
+        ),
+        patch("bluetooth_auto_recovery.recover_adapter"),
+        patch("bluetooth_adapters.systems.platform.system", return_value="Linux"),
+        patch("bluetooth_adapters.systems.linux.LinuxAdapters.refresh"),
+        patch(
+            "bluetooth_adapters.systems.linux.LinuxAdapters.adapters",
+            {
+                "hci0": {
+                    "address": "00:00:00:00:00:01",
+                    "hw_version": "usb:v1D6Bp0246d053F",
+                    "passive_scan": False,
+                    "sw_version": "homeassistant",
+                    "manufacturer": "ACME",
+                    "product": "Bluetooth Adapter 5.0",
+                    "product_id": "aa01",
+                    "vendor_id": "cc01",
+                },
+            },
+        ),
+    ):
+        yield
+
+
 @pytest.fixture(autouse=True)
 def mock_push_subscription() -> Generator[MagicMock]:
     with patch("custom_components.myq.MyQPushSubscription", autospec=True) as push:
