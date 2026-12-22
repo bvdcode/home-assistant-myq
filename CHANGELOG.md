@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.2.29 (2026-12-22)
+
+Improve named-door push notifications and package integration
+
+- Recognize open, closed and stopped states in consolidated alerts with custom opener names.
+- Update myqcloud to 639d321 and tendcam to 1.0.0.
+
+
 ## v0.2.28 (2026-12-22)
 
 Add live TC camera video and audio support
