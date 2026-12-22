@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v0.2.28 (2026-12-22)
+
+Add live TC camera video and audio support
+
+- Use the external Tendcam package for TC video, optional camera audio and two-way audio
+- Load myqcloud from its pinned GitHub revision
+- Add reconnect, retry and shared Video Keypad wake reuse
+- Add HLS first-segment deadlines, recording startup deadlines, stalled recording cleanup and late playback cancellation
+- Rework camera discovery, polling, physical replacement, removal, entity rebinding and preload restoration
+- Preserve camera models, previews, diagnostics and snapshot timestamps
+- Reconcile door push events with inventory request snapshots
+- Remove local bundled client sources and bundling workflows
+- Expand regression coverage and update camera documentation, translations and test dependencies
+
+
 ## v0.2.27 (2026-12-18)
 
 Extract the myQ cloud client into a separate library
