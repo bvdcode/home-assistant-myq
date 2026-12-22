@@ -42,18 +42,17 @@ Use Python 3.14 or newer and install the test dependencies:
 
 ```bash
 python -m pip install -r requirements_test.txt
-python scripts/bundle_libraries.py
 ```
 
-The build copies the library revisions pinned in `pyproject.toml` into the integration.
-Run `python scripts/bundle_libraries.py --local ..` to read the same commits from
-sibling repositories. Change library code in its own repository and update the pin here.
+The integration installs `myqcloud` and `tendcam` directly from pinned GitHub
+commits declared in `manifest.json` and `requirements_test.txt`. Change library
+code in its own repository and update those pins here after publishing the commit.
 
 Before opening a pull request, run:
 
 ```bash
 ruff check .
 ruff format --check .
-mypy custom_components/myq tests scripts
+mypy custom_components/myq tests
 pytest
 ```

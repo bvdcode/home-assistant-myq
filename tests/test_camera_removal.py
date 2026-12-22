@@ -6,8 +6,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from homeassistant.components.camera.prefs import DynamicStreamSettings
 from homeassistant.core import HomeAssistant
+from myqcloud import MyQCamera
 
-from custom_components.myq._vendor.myqcloud import MyQCamera
 from custom_components.myq.camera import MyQCameraEntity
 from custom_components.myq.camera_media import CameraMedia
 

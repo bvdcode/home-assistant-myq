@@ -6,8 +6,8 @@ from datetime import UTC, datetime
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
 from homeassistant.helpers.typing import StateType
+from myqcloud import MyQCamera
 
-from ._vendor.myqcloud import MyQCamera
 from .coordinator import MyQDataUpdateCoordinator
 from .keypad_entity import MyQKeypadEntity
 from .keypad_state import KeypadState

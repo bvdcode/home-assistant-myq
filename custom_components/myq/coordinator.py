@@ -11,8 +11,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util.signal_type import SignalType
-
-from ._vendor.myqcloud import (
+from myqcloud import (
     GarageDoor,
     KeypadDevice,
     MyQApiError,
@@ -23,7 +22,8 @@ from ._vendor.myqcloud import (
     MyQLight,
     MyQRateLimitError,
 )
-from ._vendor.myqcloud.push_receiver import CallPushEvent, DoorPushEvent, PushEvent
+from myqcloud.push_receiver import CallPushEvent, DoorPushEvent, PushEvent
+
 from .const import (
     COMMAND_UPDATE_INITIAL_INTERVAL,
     COMMAND_UPDATE_INTERVAL,

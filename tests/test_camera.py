@@ -23,9 +23,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.util.ssl import client_context
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-from custom_components.myq._vendor.myqcloud import (
+from myqcloud import (
     MFA_METHOD_EMAIL,
     GarageDoor,
     MyQApiError,
@@ -33,13 +31,15 @@ from custom_components.myq._vendor.myqcloud import (
     MyQCamera,
     MyQDevices,
 )
-from custom_components.myq._vendor.myqcloud.const import TEND_PARTNER_ID
-from custom_components.myq._vendor.tendcam import (
+from myqcloud.const import TEND_PARTNER_ID
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from tendcam import (
     TendConfig,
     TendLiveStream,
     TendSourceError,
     TendStreamError,
 )
+
 from custom_components.myq.camera import MyQCameraEntity
 from custom_components.myq.camera_media import SNAPSHOT_FRAME_INTERVAL, CameraMedia
 from custom_components.myq.const import CONF_EMAIL, CONF_MFA_METHOD, CONF_TOKENS, DOMAIN
@@ -655,8 +655,8 @@ async def test_keypad_views_share_one_wake_and_preview_until_the_last_entity_lea
     hass: HomeAssistant, socket_enabled: None, late_model: bool
 ) -> None:
     from aiohttp import ClientSession
+    from tendcam import TendSession
 
-    from custom_components.myq._vendor.tendcam import TendSession
     from custom_components.myq.keypad_preview import KeypadPreview
     from tests.rtsp import RtspViewers
 

@@ -14,21 +14,21 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
-
-from custom_components.myq._vendor.myqcloud import (
+from myqcloud import (
     MFA_METHOD_EMAIL,
     MyQCamera,
     MyQClient,
     MyQDevices,
     MyQLight,
 )
-from custom_components.myq._vendor.myqcloud.exceptions import (
+from myqcloud.exceptions import (
     MyQApiError,
     MyQAuthenticationError,
     MyQRateLimitError,
     MyQUnsupportedDeviceError,
 )
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+
 from custom_components.myq.const import (
     COMMAND_UPDATE_INITIAL_INTERVAL,
     CONF_EMAIL,

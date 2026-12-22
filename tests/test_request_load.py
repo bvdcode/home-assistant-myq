@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aiohttp import ClientSession
+from myqcloud import MyQAuth, MyQClient
 
-from custom_components.myq._vendor.myqcloud import MyQAuth, MyQClient
 from custom_components.myq.const import DEFAULT_UPDATE_INTERVAL
 
 from .http import FakeResponse
@@ -28,7 +28,7 @@ async def test_idle_request_budget_over_one_day(account_count: int) -> None:
     auth = MagicMock(spec=MyQAuth)
     auth.async_access_token = AsyncMock(return_value="access")
     client = MyQClient(session, auth)
-    with patch("custom_components.myq._vendor.myqcloud.client.monotonic", return_value=0) as clock:
+    with patch("myqcloud.client.monotonic", return_value=0) as clock:
         for elapsed in range(0, 86400, int(DEFAULT_UPDATE_INTERVAL.total_seconds())):
             clock.return_value = elapsed
             await client.async_get_devices()

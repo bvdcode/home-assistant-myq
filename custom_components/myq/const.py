@@ -1,7 +1,7 @@
 from datetime import timedelta
 from typing import Final
 
-from ._vendor.myqcloud import MFA_METHOD_EMAIL
+from myqcloud import MFA_METHOD_EMAIL
 
 DOMAIN: Final = "myq"
 MANUFACTURER: Final = "Chamberlain Group"

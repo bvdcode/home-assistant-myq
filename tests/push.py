@@ -1,6 +1,5 @@
 from firebase_messaging.proto.mcs_pb2 import DataMessageStanza
-
-from custom_components.myq._vendor.myqcloud.push_receiver import PUSH_SENDER_ID, ReceiverIdentity
+from myqcloud.push_receiver import PUSH_SENDER_ID, ReceiverIdentity
 
 IDENTITY = ReceiverIdentity(
     app_id="abcdefghijklabcdefghijklabcdefgh",

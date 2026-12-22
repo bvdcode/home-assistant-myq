@@ -1,8 +1,8 @@
 """Shared identity for standalone keypad controls and local diagnostic entities."""
 
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from myqcloud import MyQCamera
 
-from ._vendor.myqcloud import MyQCamera
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import myq_device_info
 from .keypad_state import KeypadState

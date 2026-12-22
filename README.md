@@ -118,10 +118,9 @@ Use Python 3.14 or newer and install the test dependencies:
 
 ```bash
 python -m pip install -r requirements_test.txt
-python scripts/bundle_libraries.py
 ruff check .
 ruff format --check .
-mypy custom_components/myq tests scripts
+mypy custom_components/myq tests
 pytest
 ```
 

@@ -11,8 +11,7 @@ from aiohttp import ClientResponse, ClientSession, web
 from homeassistant.components.camera import Camera
 from homeassistant.components.camera.prefs import DynamicStreamSettings
 from homeassistant.core import HomeAssistant
-
-from custom_components.myq._vendor.myqcloud import (
+from myqcloud import (
     GarageDoor,
     MyQApiError,
     MyQAuth,
@@ -21,8 +20,9 @@ from custom_components.myq._vendor.myqcloud import (
     MyQClient,
     MyQRateLimitError,
 )
-from custom_components.myq._vendor.myqcloud.exceptions import MyQWakeTimeoutError
-from custom_components.myq._vendor.tendcam import TendStreamError
+from myqcloud.exceptions import MyQWakeTimeoutError
+from tendcam import TendStreamError
+
 from custom_components.myq.camera import MyQCameraEntity
 from custom_components.myq.camera_media import CameraMedia
 from custom_components.myq.keypad_preview import KeypadPreview
@@ -270,7 +270,7 @@ async def test_concurrent_viewers_share_failed_wake_and_retry_only_after_delay(
     await entity.stream_source()
     stream = entity._media.live
     assert stream is not None
-    with patch("custom_components.myq._vendor.tendcam.stream.monotonic", return_value=100) as clock:
+    with patch("tendcam.stream.monotonic", return_value=100) as clock:
         results = await asyncio.gather(
             *(stream.prepare_for_playback() for _ in range(3)), return_exceptions=True
         )
@@ -311,7 +311,7 @@ async def test_keypad_preparation_preserves_error_category_and_retry_delay(
     await entity.stream_source()
     stream = entity._media.live
     assert stream is not None
-    with patch("custom_components.myq._vendor.tendcam.stream.monotonic", return_value=100) as clock:
+    with patch("tendcam.stream.monotonic", return_value=100) as clock:
         with pytest.raises(TendStreamError, match=expected) as result:
             await stream.prepare_for_playback()
         assert "private" not in str(result.value)

@@ -8,8 +8,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from myqcloud import KeypadPower, MyQApiError, MyQCamera
 
-from custom_components.myq._vendor.myqcloud import KeypadPower, MyQApiError, MyQCamera
 from custom_components.myq.keypad_diagnostics import KeypadDiagnostics
 
 KEYPAD = MyQCamera("TC-0007-20000001", True, "vkp-camera")

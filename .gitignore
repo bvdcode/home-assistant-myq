@@ -7,4 +7,3 @@ __pycache__/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
-/custom_components/myq/_vendor/

@@ -19,9 +19,9 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util.async_ import create_eager_task
+from myqcloud import GarageDoor
+from tendcam import TendStreamError
 
-from ._vendor.myqcloud import GarageDoor
-from ._vendor.tendcam import TendStreamError
 from .camera_media import SNAPSHOT_FRAME_INTERVAL, CameraMedia
 from .camera_startup import StreamStartup
 from .const import DOMAIN

@@ -10,8 +10,8 @@ from homeassistant.components.cover import (
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from myqcloud import GarageDoor, MyQApiError, MyQError
 
-from ._vendor.myqcloud import GarageDoor, MyQApiError, MyQError
 from .const import DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import MyQEntity

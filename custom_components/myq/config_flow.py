@@ -14,8 +14,8 @@ from homeassistant.helpers.aiohttp_client import (
     async_create_clientsession,
     async_get_clientsession,
 )
+from myqcloud import MyQAuth, MyQClient, MyQError, OAuthTokens
 
-from ._vendor.myqcloud import MyQAuth, MyQClient, MyQError, OAuthTokens
 from .config_flow_forms import (
     BROWSER_CALLBACK_SCHEMA,
     BROWSER_START_SCHEMA,

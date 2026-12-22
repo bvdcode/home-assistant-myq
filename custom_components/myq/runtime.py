@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
 
 from homeassistant.config_entries import ConfigEntry
-
-from ._vendor.myqcloud import GarageDoor, OAuthTokens
+from myqcloud import GarageDoor, OAuthTokens
 
 if TYPE_CHECKING:
-    from ._vendor.myqcloud import MyQClient
+    from myqcloud import MyQClient
+
     from .coordinator import MyQDataUpdateCoordinator
     from .settings_coordinator import OpenerSettingsCoordinator
 

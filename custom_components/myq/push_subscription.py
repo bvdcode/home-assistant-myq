@@ -12,9 +12,8 @@ from aiohttp import ClientError, ClientSession
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
-
-from ._vendor.myqcloud import MyQAuth, MyQClient, MyQError, MyQRateLimitError, OAuthTokens
-from ._vendor.myqcloud.push_receiver import (
+from myqcloud import MyQAuth, MyQClient, MyQError, MyQRateLimitError, OAuthTokens
+from myqcloud.push_receiver import (
     MyQPushReceiver,
     PushEvent,
     PushReceiverError,
@@ -23,6 +22,7 @@ from ._vendor.myqcloud.push_receiver import (
     async_get_push_token,
     async_revoke_push_token,
 )
+
 from .const import CONF_TOKENS, DOMAIN
 from .runtime import MyQConfigEntry, tokens_from_data
 

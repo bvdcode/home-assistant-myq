@@ -10,9 +10,7 @@ from aiohttp import ClientConnectionError, ClientSession
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-from custom_components.myq._vendor.myqcloud import (
+from myqcloud import (
     GarageDoor,
     MyQApiError,
     MyQAuthenticationError,
@@ -20,7 +18,9 @@ from custom_components.myq._vendor.myqcloud import (
     MyQClient,
     MyQDevices,
 )
-from custom_components.myq._vendor.myqcloud.push_receiver import DoorPushEvent
+from myqcloud.push_receiver import DoorPushEvent
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
 from custom_components.myq.const import (
     COMMAND_UPDATE_INITIAL_INTERVAL,
     COMMAND_UPDATE_INTERVAL,
@@ -227,7 +227,7 @@ async def test_poll_orders_push_against_the_device_request(
     coordinator = MyQDataUpdateCoordinator(hass, MockConfigEntry(), client)
     coordinator.data = {DOOR.serial_number: DOOR}
 
-    with patch("custom_components.myq._vendor.myqcloud.client.time", return_value=101):
+    with patch("myqcloud.client.time", return_value=101):
         await coordinator.async_refresh()
     coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "open", 100))
     assert coordinator.data["door-1"].door_state == expected_state

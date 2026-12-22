@@ -2,9 +2,8 @@ from collections.abc import Generator
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
-from custom_components.myq._vendor.myqcloud import MyQDevices
-from custom_components.myq._vendor.tendcam import TendSession
+from myqcloud import MyQDevices
+from tendcam import TendSession
 
 
 @pytest.fixture(autouse=True)

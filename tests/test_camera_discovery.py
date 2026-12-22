@@ -17,9 +17,9 @@ from homeassistant.components.camera.prefs import (
 from homeassistant.components.stream import HLS_PROVIDER
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from myqcloud import MyQCamera, MyQDevices
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.myq._vendor.myqcloud import MyQCamera, MyQDevices
 from custom_components.myq.camera import MyQCameraEntity
 from custom_components.myq.const import DOMAIN
 from custom_components.myq.keypad_preview import KeypadPreview

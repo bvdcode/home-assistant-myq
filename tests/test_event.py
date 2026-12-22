@@ -10,10 +10,10 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from myqcloud import MyQCamera, MyQDevices
+from myqcloud.push_receiver import MyQPushReceiver
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.myq._vendor.myqcloud import MyQCamera, MyQDevices
-from custom_components.myq._vendor.myqcloud.push_receiver import MyQPushReceiver
 from custom_components.myq.const import DOMAIN
 
 from .push import IDENTITY, make_message

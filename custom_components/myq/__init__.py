@@ -8,8 +8,8 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, Co
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from myqcloud import MyQApiError, MyQAuth, MyQAuthenticationError, MyQClient, OAuthTokens
 
-from ._vendor.myqcloud import MyQApiError, MyQAuth, MyQAuthenticationError, MyQClient, OAuthTokens
 from .const import CONF_TOKENS, DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
 from .keypad_preview import KeypadPreview

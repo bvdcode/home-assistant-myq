@@ -7,9 +7,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.core import HomeAssistant
+from myqcloud import KeypadPower, MyQCamera
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.myq._vendor.myqcloud import KeypadPower, MyQCamera
 from custom_components.myq.coordinator import MyQDataUpdateCoordinator
 from custom_components.myq.keypad_sensor import KEYPAD_SENSORS, MyQKeypadSensor
 from custom_components.myq.keypad_state import KeypadState
@@ -107,7 +107,7 @@ async def test_explicit_power_requests_coalesce_and_persist_cache(hass: HomeAssi
 async def test_shutdown_cancels_active_refresh_and_rejects_queued_refresh(
     hass: HomeAssistant,
 ) -> None:
-    from custom_components.myq._vendor.myqcloud.exceptions import MyQApiError
+    from myqcloud.exceptions import MyQApiError
 
     entry = MockConfigEntry(domain="myq", data={})
     entry.add_to_hass(hass)

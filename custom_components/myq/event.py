@@ -8,9 +8,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from myqcloud import GarageDoor, MyQCamera
+from myqcloud.push_receiver import CallPushEvent
 
-from ._vendor.myqcloud import GarageDoor, MyQCamera
-from ._vendor.myqcloud.push_receiver import CallPushEvent
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import myq_device_info
 from .runtime import MyQConfigEntry

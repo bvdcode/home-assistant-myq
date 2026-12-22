@@ -7,9 +7,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from aiohttp import ClientError, ClientSession
-
-from ._vendor.myqcloud import MyQLoginSession, OAuthTokens
-from ._vendor.myqcloud.exceptions import (
+from myqcloud import MyQLoginSession, OAuthTokens
+from myqcloud.exceptions import (
     MyQAuthenticationError,
     MyQAuthorizationDeniedError,
     MyQBrowserSessionExpiredError,

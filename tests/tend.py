@@ -2,7 +2,7 @@
 
 from ssl import PROTOCOL_TLS_CLIENT, SSLContext
 
-from custom_components.myq._vendor.tendcam import TendConfig
+from tendcam import TendConfig
 
 TEND_CONFIG = TendConfig(partner_id="test", ssl_context=SSLContext(PROTOCOL_TLS_CLIENT))
 

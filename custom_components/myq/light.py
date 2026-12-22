@@ -11,9 +11,9 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from myqcloud import GarageDoor, MyQCamera, MyQLight, WorkLightCommand
+from myqcloud.exceptions import MyQApiError, MyQError, MyQUnsupportedDeviceError
 
-from ._vendor.myqcloud import GarageDoor, MyQCamera, MyQLight, WorkLightCommand
-from ._vendor.myqcloud.exceptions import MyQApiError, MyQError, MyQUnsupportedDeviceError
 from .const import DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
 from .entity import myq_device_info

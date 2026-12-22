@@ -37,9 +37,6 @@ jobs:
           python-version: "3.14"
           cache: pip
 
-      - name: Bundle pinned libraries
-        run: python scripts/bundle_libraries.py
-
       - name: Install dependencies
         run: python -m pip install -r requirements_test.txt
 
@@ -50,7 +47,7 @@ jobs:
         run: ruff format --check .
 
       - name: Type check
-        run: mypy custom_components/myq tests scripts
+        run: mypy custom_components/myq tests
 
       - name: Test
         run: pytest

@@ -15,15 +15,15 @@ from homeassistant.components.stream.core import STREAM_SETTINGS_NON_LL_HLS
 from homeassistant.components.stream.recorder import RecorderOutput
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from myqcloud import MyQAuthenticationError, MyQCamera
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
-
-from custom_components.myq._vendor.myqcloud import MyQAuthenticationError, MyQCamera
-from custom_components.myq._vendor.tendcam import (
+from tendcam import (
     TendCameraTarget,
     TendLiveStream,
     TendSourceError,
     TendStreamError,
 )
+
 from custom_components.myq.camera import MyQCameraEntity
 from custom_components.myq.camera_media import CameraMedia, _stream_supplier
 from tests.rtsp import RtspViewers
@@ -132,7 +132,7 @@ async def test_hls_startup_failure_allows_preload_retries_only(
     open_session.side_effect = [TendStreamError("Unavailable"), open_session.return_value]
     with (
         patch.object(Camera, "async_create_stream", return_value=stream),
-        patch("custom_components.myq._vendor.tendcam.stream.monotonic", return_value=100) as clock,
+        patch("tendcam.stream.monotonic", return_value=100) as clock,
     ):
         if not preload:
             with pytest.raises(HomeAssistantError) as raised:
@@ -225,9 +225,7 @@ async def test_active_hls_outlives_repeated_rtsp_timeouts_without_preload(
         return TARGET
 
     try:
-        with patch(
-            "custom_components.myq._vendor.tendcam.stream.monotonic", return_value=100
-        ) as clock:
+        with patch("tendcam.stream.monotonic", return_value=100) as clock:
             assert await entity.async_create_stream() is stream
             provider = stream.add_provider(HLS_PROVIDER)
             for delay in (10, retry_delay):

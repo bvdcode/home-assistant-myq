@@ -13,16 +13,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-
-from custom_components.myq._vendor.myqcloud import (
+from myqcloud import (
     MFA_METHOD_EMAIL,
     GarageDoor,
     MyQCamera,
     MyQDevices,
 )
-from custom_components.myq._vendor.tendcam import TendCameraTarget, TendConfig, TendSession
-from custom_components.myq._vendor.tendcam.protocol import CameraTargetSupplier
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from tendcam import TendCameraTarget, TendConfig, TendSession
+from tendcam.protocol import CameraTargetSupplier
+
 from custom_components.myq.camera import MyQCameraEntity
 from custom_components.myq.camera_media import CameraMedia
 from custom_components.myq.const import CONF_EMAIL, CONF_MFA_METHOD, CONF_TOKENS, DOMAIN

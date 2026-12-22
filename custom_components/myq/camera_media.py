@@ -8,10 +8,10 @@ from typing import TypedDict
 from aiohttp import ClientError
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.ssl import client_context
+from myqcloud import GarageDoor, MyQApiError, MyQCamera, MyQError, MyQRateLimitError
+from myqcloud.const import TEND_PARTNER_ID
+from tendcam import TendCameraTarget, TendConfig, TendLiveStream, TendSourceError
 
-from ._vendor.myqcloud import GarageDoor, MyQApiError, MyQCamera, MyQError, MyQRateLimitError
-from ._vendor.myqcloud.const import TEND_PARTNER_ID
-from ._vendor.tendcam import TendCameraTarget, TendConfig, TendLiveStream, TendSourceError
 from .const import CONF_CAMERA_LAN_ONLY, DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
 from .keypad_preview import KeypadPreview
