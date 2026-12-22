@@ -1,7 +1,7 @@
 av==19.1.0
 ha-ffmpeg==3.2.2
 mypy==2.5.0
-myqcloud @ git+https://github.com/bvdcode/myqcloud.git@c4ec6de92827c2b3c570cf262bcce1f664cf5fd2
+myqcloud @ git+https://github.com/bvdcode/myqcloud.git@8ec1cc933514f4b1d1eee81ae978157eef72db55
 PyTurboJPEG==2.6.1
 pytest-homeassistant-custom-component==0.13.348
 ruff==0.17.8
