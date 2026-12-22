@@ -114,15 +114,7 @@ streaming, or [connect a garage camera to Frigate](docs/frigate.md).
 
 ## Development
 
-Use Python 3.14 or newer and install the test dependencies:
-
-```bash
-python -m pip install -r requirements_test.txt
-ruff check .
-ruff format --check .
-mypy custom_components/myq tests
-pytest
-```
+See [Development setup](CONTRIBUTING.md#development-setup) for installation and test commands.
 
 ## Project status
 

@@ -44,9 +44,10 @@ Use Python 3.14 or newer and install the test dependencies:
 python -m pip install -r requirements_test.txt
 ```
 
-The integration installs `myqcloud` and `tendcam` directly from pinned GitHub
-commits declared in `manifest.json` and `requirements_test.txt`. Change library
-code in its own repository and update those pins here after publishing the commit.
+The integration installs `myqcloud` from a specific GitHub commit and
+`tendcam` from a specific PyPI release. When updating either dependency,
+use the same commit or version in [manifest.json](custom_components/myq/manifest.json)
+and [requirements_test.txt](requirements_test.txt).
 
 Before opening a pull request, run:
 
