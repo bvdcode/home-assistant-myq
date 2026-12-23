@@ -327,15 +327,30 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
                 self._async_refresh_history(), eager_start=False
             )
 
+    def _history_serials_by_account(self, serials: Collection[str]) -> dict[str, set[str]]:
+        serials_by_account: dict[str, set[str]] = {}
+        for serial in serials:
+            door = self.data.get(serial)
+            if door is not None:
+                serials_by_account.setdefault(door.account_id, set()).add(serial)
+        return serials_by_account
+
     async def _async_refresh_history(self) -> None:
         await asyncio.sleep(0)
         serials = set(self._history_pending_serials)
         self._history_pending_serials.difference_update(serials)
+        serials_by_account = self._history_serials_by_account(serials)
         try:
-            events = await self.client.async_get_device_history()
+            history_groups = await asyncio.gather(
+                *(
+                    self.client.async_get_device_history(account_id, account_serials)
+                    for account_id, account_serials in serials_by_account.items()
+                )
+            )
         except (ClientError, MyQApiError, MyQAuthenticationError, TimeoutError) as error:
             _LOGGER.debug("Unable to refresh myQ device history: %s", error)
             return
+        events = tuple(event for group in history_groups for event in group)
         latest_by_serial: dict[str, MyQDeviceHistoryEvent] = {}
         for event in events:
             serial = event.device_serial_number
