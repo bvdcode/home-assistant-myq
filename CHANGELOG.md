@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.2.31 (2026-12-23)
+
+Add myQ door history events and activation source updates
+
+- Update the activation source sensor from myQ History and preserve the myq_app state
+- Emit Home Assistant events for new door history entries
+- Document door history and add regression tests
+
+
 ## v0.2.30 (2026-12-23)
 
 Fix per-account myQ history refresh retries
