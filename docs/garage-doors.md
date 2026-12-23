@@ -42,6 +42,18 @@ MyQ can request a longer delay. A successful update restores the usual interval.
 If you disable polling in Home Assistant's system options, the cover updates when
 it receives a notification or you request a manual update.
 
+## Door history
+
+The cover exposes the latest history entry in its attributes when MyQ reports
+one. The attributes are `last_actor`, `last_action`, `last_action_at` and
+`last_action_source`. The `last_activation_source` sensor also follows the
+source from the latest history entry.
+
+When a new entry is discovered, the integration fires a `myq_device_history`
+Home Assistant event. Its data includes the door, action, timestamp and actor
+fields returned by MyQ. Use the event in an automation when a door movement
+needs to trigger an action immediately.
+
 ## Opener settings
 
 Supported settings appear under **Configuration** on the opener’s device page.

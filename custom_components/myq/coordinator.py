@@ -35,6 +35,7 @@ from .const import (
     COMMAND_UPDATE_TIMEOUT,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
+    EVENT_DEVICE_HISTORY,
     MAX_UPDATE_RETRY_INTERVAL,
 )
 from .keypad_diagnostics import KeypadDiagnostics
@@ -150,6 +151,18 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
     def history_event(self, serial_number: str) -> MyQDeviceHistoryEvent | None:
         """Return the latest history event retained for a door."""
         return self._history_by_serial.get(serial_number)
+
+    def last_activation_source(self, serial_number: str) -> str | None:
+        """Return the latest source reported by history or device discovery."""
+        history = self._history_by_serial.get(serial_number)
+        if history is not None and (source := history.actor_source) is not None:
+            if source.casefold() == "myq app":
+                return "myq_app"
+            return source
+        door = self.data.get(serial_number)
+        if door is None:
+            return None
+        return door.last_device_activation_source
 
     @callback
     def _async_refresh_finished(self) -> None:
@@ -405,14 +418,8 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
             self._history_refresh_task = None
             return
         events = await self._async_fetch_history(serials_by_account)
-        latest_by_serial: dict[str, MyQDeviceHistoryEvent] = {}
-        for event in events:
-            serial = event.device_serial_number
-            if serial not in serials or event.action is None:
-                continue
-            current = latest_by_serial.get(serial)
-            if current is None or event.event_timestamp > current.event_timestamp:
-                latest_by_serial[serial] = event
+        latest_by_serial, new_events = self._select_history_events(events, serials)
+
         changed = False
         for serial, event in latest_by_serial.items():
             current = self._history_by_serial.get(serial)
@@ -422,9 +429,61 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
             changed = True
         if changed:
             self.async_update_listeners()
+        for serial, event in new_events:
+            self._fire_history_event(serial, event)
         self._history_refresh_task = None
         if self._history_pending_serials:
             self._schedule_history_refresh(())
+
+    def _select_history_events(
+        self, events: Collection[MyQDeviceHistoryEvent], serials: set[str]
+    ) -> tuple[dict[str, MyQDeviceHistoryEvent], list[tuple[str, MyQDeviceHistoryEvent]]]:
+        events_by_serial: dict[str, list[MyQDeviceHistoryEvent]] = {}
+        for event in events:
+            serial = event.device_serial_number
+            if serial not in serials or event.action is None:
+                continue
+            events_by_serial.setdefault(serial, []).append(event)
+
+        latest_by_serial: dict[str, MyQDeviceHistoryEvent] = {}
+        new_events: list[tuple[str, MyQDeviceHistoryEvent]] = []
+        for serial, serial_events in events_by_serial.items():
+            serial_events.sort(key=lambda event: event.event_timestamp)
+            latest_by_serial[serial] = serial_events[-1]
+            current = self._history_by_serial.get(serial)
+            if current is None:
+                new_events.append((serial, serial_events[-1]))
+                continue
+            new_events.extend(
+                (serial, event)
+                for event in serial_events
+                if event.event_timestamp > current.event_timestamp
+            )
+        return latest_by_serial, new_events
+
+    def _fire_history_event(self, serial_number: str, event: MyQDeviceHistoryEvent) -> None:
+        door = self.data.get(serial_number)
+        if door is None:
+            return
+        device_name = event.device_name
+        if device_name is None:
+            device_name = door.name
+        self.hass.bus.async_fire(
+            EVENT_DEVICE_HISTORY,
+            {
+                "account_id": door.account_id,
+                "device_serial_number": serial_number,
+                "device_name": device_name,
+                "event_id": event.event_id,
+                "event_timestamp": event.event_timestamp.isoformat(),
+                "event_type": event.event_type,
+                "device_event": event.device_event,
+                "action": event.action,
+                "actor_name": event.actor_name,
+                "actor_source": event.actor_source,
+                "actor_user_id": event.actor_user_id,
+            },
+        )
 
     def _resolve_camera_models(self, devices: MyQDevices) -> MyQDevices:
         """Complete partial inventory records only for previously identified cameras."""

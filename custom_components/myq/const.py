@@ -5,6 +5,7 @@ from myqcloud import MFA_METHOD_EMAIL
 
 DOMAIN: Final = "myq"
 MANUFACTURER: Final = "Chamberlain Group"
+EVENT_DEVICE_HISTORY: Final = "myq_device_history"
 
 CONF_ACCESS_TOKEN: Final = "access_token"
 CONF_EMAIL: Final = "email"
