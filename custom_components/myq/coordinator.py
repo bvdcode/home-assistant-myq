@@ -25,6 +25,7 @@ from myqcloud import (
     MyQLight,
     MyQRateLimitError,
 )
+from myqcloud.exceptions import MyQForbiddenError
 from myqcloud.push_receiver import CallPushEvent, DoorPushEvent, PushEvent
 
 from .const import (
@@ -88,6 +89,8 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         self._door_push_events: dict[str, DoorPushEvent] = {}
         self._history_by_serial: dict[str, MyQDeviceHistoryEvent] = {}
         self._history_pending_serials: set[str] = set()
+        self._history_retry_at: dict[str, float] = {}
+        self._history_retry_intervals: dict[str, timedelta] = {}
         self._history_refresh_task: asyncio.Task[None] | None = None
         self._inventory_in_progress = False
         self._push_available_doors: set[str] = set()
@@ -321,7 +324,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
 
     def _schedule_history_refresh(self, serials: Collection[str]) -> None:
         self._history_pending_serials.update(serials)
-        if not self._history_pending_serials:
+        if not self._history_due_serials_by_account():
             return
         if self._history_refresh_task is None or self._history_refresh_task.done():
             self._history_refresh_task = self.hass.async_create_task(
@@ -336,24 +339,72 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
                 serials_by_account.setdefault(door.account_id, set()).add(serial)
         return serials_by_account
 
+    def _history_due_serials_by_account(self) -> dict[str, set[str]]:
+        now = monotonic()
+        return {
+            account_id: serials
+            for account_id, serials in self._history_serials_by_account(
+                self._history_pending_serials
+            ).items()
+            if self._history_retry_at.get(account_id, 0.0) <= now
+        }
+
+    def _handle_history_error(
+        self, account_id: str, serials: set[str], error: BaseException
+    ) -> None:
+        if isinstance(error, (MyQAuthenticationError, MyQForbiddenError)):
+            _LOGGER.debug("Unable to refresh myQ device history: %s", error)
+            self._history_retry_at.pop(account_id, None)
+            self._history_retry_intervals.pop(account_id, None)
+            return
+        if not isinstance(error, (ClientError, MyQApiError, TimeoutError)):
+            raise error
+
+        interval = self._history_retry_intervals.get(account_id, DEFAULT_UPDATE_INTERVAL)
+        retry_after = interval.total_seconds()
+        if isinstance(error, MyQRateLimitError):
+            retry_after = max(retry_after, error.retry_after)
+        retry_after = min(retry_after, MAX_UPDATE_RETRY_INTERVAL.total_seconds())
+        self._history_retry_at[account_id] = monotonic() + retry_after
+        self._history_retry_intervals[account_id] = min(
+            timedelta(seconds=retry_after * 2), MAX_UPDATE_RETRY_INTERVAL
+        )
+        self._history_pending_serials.update(serials)
+        _LOGGER.debug("Unable to refresh myQ device history: %s", error)
+
+    async def _async_fetch_history(
+        self, serials_by_account: Mapping[str, set[str]]
+    ) -> list[MyQDeviceHistoryEvent]:
+        history_groups = await asyncio.gather(
+            *(
+                self.client.async_get_device_history(account_id, account_serials)
+                for account_id, account_serials in serials_by_account.items()
+            ),
+            return_exceptions=True,
+        )
+        events: list[MyQDeviceHistoryEvent] = []
+        for account_id, history_group in zip(serials_by_account, history_groups, strict=True):
+            if isinstance(history_group, BaseException):
+                if isinstance(history_group, asyncio.CancelledError):
+                    raise history_group
+                self._handle_history_error(
+                    account_id, serials_by_account[account_id], history_group
+                )
+                continue
+            self._history_retry_at.pop(account_id, None)
+            self._history_retry_intervals.pop(account_id, None)
+            events.extend(history_group)
+        return events
+
     async def _async_refresh_history(self) -> None:
         await asyncio.sleep(0)
-        serials = set(self._history_pending_serials)
+        serials_by_account = self._history_due_serials_by_account()
+        serials = set().union(*serials_by_account.values())
         self._history_pending_serials.difference_update(serials)
-        serials_by_account = self._history_serials_by_account(serials)
-        try:
-            history_groups = await asyncio.gather(
-                *(
-                    self.client.async_get_device_history(account_id, account_serials)
-                    for account_id, account_serials in serials_by_account.items()
-                )
-            )
-        except (ClientError, MyQApiError, MyQAuthenticationError, TimeoutError) as error:
-            _LOGGER.debug("Unable to refresh myQ device history: %s", error)
-            self._history_pending_serials.update(serials)
+        if not serials_by_account:
             self._history_refresh_task = None
             return
-        events = tuple(event for group in history_groups for event in group)
+        events = await self._async_fetch_history(serials_by_account)
         latest_by_serial: dict[str, MyQDeviceHistoryEvent] = {}
         for event in events:
             serial = event.device_serial_number

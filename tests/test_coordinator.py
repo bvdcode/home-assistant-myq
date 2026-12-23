@@ -19,6 +19,7 @@ from myqcloud import (
     MyQDeviceHistoryEvent,
     MyQDevices,
 )
+from myqcloud.exceptions import MyQForbiddenError
 from myqcloud.push_receiver import DoorPushEvent
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -258,18 +259,72 @@ async def test_failed_history_refresh_is_retried_on_next_inventory(
     )
     client.async_get_device_history.side_effect = MyQApiError("history unavailable")
 
-    coordinator._schedule_history_refresh(("door-1",))
-    await coordinator.hass.async_block_till_done()
+    with patch("custom_components.myq.coordinator.monotonic", return_value=0):
+        coordinator._schedule_history_refresh(("door-1",))
+        await coordinator.hass.async_block_till_done()
 
     assert coordinator._history_pending_serials == {"door-1"}
     assert coordinator._history_refresh_task is None
 
     client.async_get_device_history.side_effect = None
     client.async_get_device_history.return_value = (history_event,)
-    await coordinator._async_update_data()
+    with patch(
+        "custom_components.myq.coordinator.monotonic",
+        return_value=DEFAULT_UPDATE_INTERVAL.total_seconds(),
+    ):
+        await coordinator._async_update_data()
+        await coordinator.hass.async_block_till_done()
+
+    assert coordinator.history_event("door-1") == history_event
+
+
+async def test_history_refresh_keeps_success_when_another_account_fails(
+    command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = command_updates
+    second_door = replace(DOOR, account_id="account-2", serial_number="door-2")
+    coordinator.data[second_door.serial_number] = second_door
+    history_event = MyQDeviceHistoryEvent(
+        "event-1",
+        datetime(2026, 12, 20, 1, 25, tzinfo=UTC),
+        "Door",
+        "Opened",
+        "Garage",
+        "garagedoor",
+        "door-1",
+        "Wall button",
+        "myQ app",
+        "user-1",
+    )
+
+    async def get_history(account_id: str, serials: set[str]) -> tuple[MyQDeviceHistoryEvent, ...]:
+        if account_id == "account-2":
+            raise MyQForbiddenError("history forbidden")
+        assert serials == {"door-1"}
+        return (history_event,)
+
+    client.async_get_device_history.side_effect = get_history
+    coordinator._schedule_history_refresh(("door-1", "door-2"))
     await coordinator.hass.async_block_till_done()
 
     assert coordinator.history_event("door-1") == history_event
+    assert coordinator.history_event("door-2") is None
+    assert coordinator._history_pending_serials == set()
+
+
+async def test_forbidden_history_refresh_is_not_retried(
+    command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = command_updates
+    client.async_get_device_history.side_effect = MyQForbiddenError("history forbidden")
+
+    coordinator._schedule_history_refresh(("door-1",))
+    await coordinator.hass.async_block_till_done()
+    await coordinator._async_update_data()
+    await coordinator.hass.async_block_till_done()
+
+    client.async_get_device_history.assert_awaited_once_with("account-1", {"door-1"})
+    assert coordinator._history_pending_serials == set()
 
 
 async def test_history_refresh_does_not_replace_newer_cached_event(
