@@ -66,6 +66,38 @@ button.
 This feature is experimental. It relies on incoming call notifications.
 Receiving a call does not wake the camera or refresh the preview.
 
+### Send a notification when someone rings
+
+Paste this example into the automation YAML editor and replace
+`event.garage_video_keypad_doorbell` with your **Doorbell** entity ID.
+
+```yaml
+alias: Garage doorbell notification
+triggers:
+  - trigger: state
+    entity_id: event.garage_video_keypad_doorbell
+    not_from: unavailable
+    not_to:
+      - unavailable
+      - unknown
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none
+         and trigger.to_state is not none
+         and trigger.to_state.attributes.get('event_type') == 'ring' }}
+actions:
+  - action: persistent_notification.create
+    data:
+      title: Garage doorbell
+      message: Someone is at the garage door.
+```
+
+Each ring updates the entity's timestamp. Using that state as the trigger
+lets the automation run on consecutive presses even when `event_type`
+stays `ring`. Checking for a previous state prevents a notification when
+Home Assistant restores the last ring at startup.
+
 ## Video Keypad previews and battery
 
 The Video Keypad saves a frame locally during live viewing. Its dashboard

@@ -16,13 +16,15 @@ The integration provides:
 - configuration entirely through the Home Assistant user interface;
 - email or SMS verification during sign-in;
 - automatic OAuth token refresh while authorization remains valid;
-- discovery of garage doors exposed by the MyQ account;
+- discovery of garage doors and [gate openers](docs/garage-doors.md#gate-openers);
 - current door state and cloud availability;
 - open and close controls;
 - on/off controls for standalone MyQ light switches and remote lights;
 - a door-open binary sensor for Alarmo and other sensor-based automations;
 - vacation mode, work-light, fault, cycle-count, and activation diagnostics
   when provided by MyQ;
+- [door history](docs/garage-doors.md#door-history) with a
+  [dashboard example](docs/garage-doors.md#dashboard-example);
 - snapshots from attached and standalone cameras and experimental live video for TC cameras;
 - experimental [Video Keypad doorbell events](docs/cameras.md#video-keypad-doorbell) for automations;
 - faster garage door updates with [MyQ push notifications enabled](docs/garage-doors.md#faster-updates-with-myq-notifications);
@@ -93,15 +95,24 @@ for how quickly changes appear.
 
 ## Light controls
 
-Standalone MyQ light controls get an on/off light entity using their MyQ name.
-Accounts containing only light controls can also be added. Standalone lights
-support on/off only. For myQ Work Light cameras, see
-[Work light control](docs/garage-doors.md#work-light-control).
+| Device | Home Assistant entity | On/off control |
+|---|---|:---:|
+| Standalone MyQ wall switch | `light` | Yes |
+| Standalone MyQ remote light | `light` | Yes |
+| myQ Work Light camera | **Work light** (`light`) | Yes |
+| Built-in opener lamp | **Work light** (`binary_sensor`) | No |
+
+Standalone lights use their MyQ names and support on/off only. You can add
+an account with just light controls. On/off control has been tested on
+Chamberlain wall switches.
 
 After a standalone light command, status polling starts after 1 second and slows to a
 5-second interval until MyQ reports the requested state, for up to 60 seconds.
-Light entities always show the state reported by MyQ. Real-device validation
-of light commands and state updates is pending.
+Light entities show the state reported by MyQ.
+
+On openers such as the LiftMaster 87504R-267, the **Work light** binary sensor
+shows whether the built-in lamp is on. Some openers also let you adjust
+[how long the lamp stays on and whether motion activates it](docs/garage-doors.md#opener-settings).
 
 ## Cameras
 
