@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import AsyncGenerator
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -16,6 +16,7 @@ from myqcloud import (
     MyQAuthenticationError,
     MyQCamera,
     MyQClient,
+    MyQDeviceHistoryEvent,
     MyQDevices,
 )
 from myqcloud.push_receiver import DoorPushEvent
@@ -38,6 +39,7 @@ DOOR = GarageDoor("account-1", "door-1", "Garage", None, "closed", True)
 async def test_coordinator_indexes_every_door(hass: HomeAssistant) -> None:
     client = MagicMock()
     client.async_get_devices = AsyncMock(return_value=MyQDevices((DOOR,)))
+    client.async_get_device_history = AsyncMock(return_value=())
     coordinator = MyQDataUpdateCoordinator(hass, MockConfigEntry(), client)
 
     assert await coordinator._async_update_data() == {"door-1": DOOR}
@@ -67,6 +69,7 @@ async def command_updates(
 ) -> AsyncGenerator[tuple[MyQDataUpdateCoordinator, MagicMock]]:
     client = MagicMock()
     client.async_get_devices = AsyncMock(return_value=MyQDevices((DOOR,)))
+    client.async_get_device_history = AsyncMock(return_value=())
     coordinator = MyQDataUpdateCoordinator(hass, MockConfigEntry(), client)
     coordinator.data = {DOOR.serial_number: DOOR}
     yield coordinator, client
@@ -91,6 +94,37 @@ async def test_external_push_updates_state_without_polling(
     assert coordinator.data["door-1"].door_state == "open"
     assert coordinator.update_interval == DEFAULT_UPDATE_INTERVAL
     client.async_get_devices.assert_not_awaited()
+
+
+async def test_push_refreshes_latest_device_history(
+    command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = command_updates
+    older = MyQDeviceHistoryEvent(
+        "event-1",
+        datetime(2026, 12, 20, 1, 25, tzinfo=UTC),
+        "Door",
+        "Opened",
+        "Garage",
+        "garagedoor",
+        "door-1",
+        "Old actor",
+        "myQ app",
+        "user-1",
+    )
+    latest = replace(
+        older,
+        event_id="event-2",
+        event_timestamp=datetime(2026, 12, 20, 1, 26, tzinfo=UTC),
+        device_event="Closed",
+        actor_name="Wall button",
+    )
+    client.async_get_device_history.return_value = (latest, older)
+
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "open", 2))
+    await coordinator.hass.async_block_till_done()
+
+    assert coordinator.history_event("door-1") == latest
 
 
 @pytest.mark.parametrize(
@@ -219,6 +253,7 @@ async def test_poll_orders_push_against_the_device_request(
                 body='{"items":[{"device_family":"garagedoor","serial_number":"door-1",'
                 '"state":{"door_state":"closed","online":true}}]}',
             ),
+            FakeResponse("", body='{"device_history":[]}'),
         ]
     )
     auth = MagicMock()
@@ -229,9 +264,10 @@ async def test_poll_orders_push_against_the_device_request(
 
     with patch("myqcloud.client.time", return_value=101):
         await coordinator.async_refresh()
+    await hass.async_block_till_done()
     coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "open", 100))
     assert coordinator.data["door-1"].door_state == expected_state
-    assert len(session.calls) == 2
+    assert len(session.calls) == 3
     await coordinator.async_shutdown()
 
 

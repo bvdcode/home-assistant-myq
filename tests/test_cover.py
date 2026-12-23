@@ -1,5 +1,6 @@
 import asyncio
 import json
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
@@ -8,7 +9,7 @@ from homeassistant.components.cover import CoverDeviceClass
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
-from myqcloud import GarageDoor, MyQApiError, MyQAuthenticationError
+from myqcloud import GarageDoor, MyQApiError, MyQAuthenticationError, MyQDeviceHistoryEvent
 
 from custom_components.myq.const import DOMAIN
 from custom_components.myq.cover import MyQGarageDoor
@@ -89,6 +90,29 @@ def test_cover_maps_door_state(
     assert entity.is_closed is closed
     assert entity.is_opening is opening
     assert entity.is_closing is closing
+
+
+def test_cover_exposes_latest_history_attributes() -> None:
+    entity, coordinator = _entity("closed")
+    coordinator.history_event.return_value = MyQDeviceHistoryEvent(
+        "event-1",
+        datetime(2026, 12, 20, 1, 25, 37, tzinfo=UTC),
+        "Door",
+        "Closed",
+        "Garage",
+        "garagedoor",
+        "door-1",
+        "Wall button",
+        "wall_button",
+        None,
+    )
+
+    assert entity.extra_state_attributes == {
+        "last_actor": "Wall button",
+        "last_action": "closed",
+        "last_action_at": "2026-12-20T01:25:37+00:00",
+        "last_action_source": "wall_button",
+    }
 
 
 @pytest.mark.parametrize(("initial", "motion"), [("closed", "opening"), ("open", "closing")])
@@ -197,6 +221,7 @@ def _entity(state: str) -> tuple[MyQGarageDoor, MagicMock]:
     coordinator = MagicMock()
     coordinator.data = {door.serial_number: door}
     coordinator.command_motion.return_value = None
+    coordinator.history_event.return_value = None
     coordinator.client.async_open_door = AsyncMock()
     coordinator.client.async_close_door = AsyncMock()
     coordinator.async_schedule_command_updates = MagicMock()

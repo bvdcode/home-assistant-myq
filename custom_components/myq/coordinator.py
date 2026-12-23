@@ -1,5 +1,7 @@
+import asyncio
+import contextlib
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from time import monotonic
@@ -18,6 +20,7 @@ from myqcloud import (
     MyQAuthenticationError,
     MyQCamera,
     MyQClient,
+    MyQDeviceHistoryEvent,
     MyQDevices,
     MyQLight,
     MyQRateLimitError,
@@ -83,6 +86,9 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         self._failure_retry_interval = DEFAULT_UPDATE_INTERVAL
         self._inventory_requested_at: Mapping[str, float] = {}
         self._door_push_events: dict[str, DoorPushEvent] = {}
+        self._history_by_serial: dict[str, MyQDeviceHistoryEvent] = {}
+        self._history_pending_serials: set[str] = set()
+        self._history_refresh_task: asyncio.Task[None] | None = None
         self._inventory_in_progress = False
         self._push_available_doors: set[str] = set()
         self._inventory_listeners: set[Callable[[], None]] = set()
@@ -129,9 +135,18 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
 
     async def async_shutdown(self) -> None:
         """Release keypad diagnostics and scheduled device updates."""
+        if self._history_refresh_task is not None:
+            self._history_refresh_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._history_refresh_task
+            self._history_refresh_task = None
         self._inventory_listeners.clear()
         await self.keypad_diagnostics.async_shutdown()
         await super().async_shutdown()
+
+    def history_event(self, serial_number: str) -> MyQDeviceHistoryEvent | None:
+        """Return the latest history event retained for a door."""
+        return self._history_by_serial.get(serial_number)
 
     @callback
     def _async_refresh_finished(self) -> None:
@@ -194,6 +209,9 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         if self._inventory_in_progress and len(event.candidate_serials) > 1:
             return
         self._publish_door_push(door, event)
+        if self._inventory_in_progress:
+            return
+        self._schedule_history_refresh((serial,))
 
     def _publish_door_push(self, door: GarageDoor, event: DoorPushEvent) -> None:
         serial = door.serial_number
@@ -211,6 +229,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
     async def _async_update_data(self) -> MyQCoordinatorData:
         pending_at_request = self._pending_commands.copy()
         pushes_at_request = self._door_push_events.copy()
+        previous_data = self.data or {}
         self._inventory_in_progress = True
         try:
             devices = await self.client.async_get_devices()
@@ -252,6 +271,22 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         self.lights = {light.serial_number: light for light in devices.lights}
         data = {door.serial_number: door for door in devices.doors}
         self._reconcile_door_pushes(data, devices.requested_at_by_account, pushes_at_request)
+        self._history_by_serial = {
+            serial: event for serial, event in self._history_by_serial.items() if serial in data
+        }
+        changed_serials = tuple(
+            serial
+            for serial, door in data.items()
+            if (previous := previous_data.get(serial)) is not None
+            and previous.door_state != door.door_state
+        )
+        history_serials = set(changed_serials)
+        history_serials.update(
+            serial
+            for serial, event in self._door_push_events.items()
+            if event is not pushes_at_request.get(serial) and serial in data
+        )
+        self._schedule_history_refresh(history_serials)
         now = monotonic()
         for serial_number, command in pending_at_request.items():
             if self._pending_commands.get(serial_number) is not command:
@@ -282,6 +317,44 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
                 and door.online is not False
             ):
                 doors[serial] = replace(door, door_state=event.state)
+
+    def _schedule_history_refresh(self, serials: Collection[str]) -> None:
+        self._history_pending_serials.update(serials)
+        if not self._history_pending_serials:
+            return
+        if self._history_refresh_task is None or self._history_refresh_task.done():
+            self._history_refresh_task = self.hass.async_create_task(
+                self._async_refresh_history(), eager_start=False
+            )
+
+    async def _async_refresh_history(self) -> None:
+        await asyncio.sleep(0)
+        serials = set(self._history_pending_serials)
+        self._history_pending_serials.difference_update(serials)
+        try:
+            events = await self.client.async_get_device_history()
+        except (ClientError, MyQApiError, MyQAuthenticationError, TimeoutError) as error:
+            _LOGGER.debug("Unable to refresh myQ device history: %s", error)
+            return
+        latest_by_serial: dict[str, MyQDeviceHistoryEvent] = {}
+        for event in events:
+            serial = event.device_serial_number
+            if serial not in serials or event.action is None:
+                continue
+            current = latest_by_serial.get(serial)
+            if current is None or event.event_timestamp > current.event_timestamp:
+                latest_by_serial[serial] = event
+        changed = False
+        for serial, event in latest_by_serial.items():
+            if self._history_by_serial.get(serial) == event:
+                continue
+            self._history_by_serial[serial] = event
+            changed = True
+        if changed:
+            self.async_update_listeners()
+        self._history_refresh_task = None
+        if self._history_pending_serials:
+            self._schedule_history_refresh(())
 
     def _resolve_camera_models(self, devices: MyQDevices) -> MyQDevices:
         """Complete partial inventory records only for previously identified cameras."""
