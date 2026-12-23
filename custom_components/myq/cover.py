@@ -77,6 +77,21 @@ class MyQGarageDoor(MyQEntity, CoverEntity):
         door = self.door
         return door is not None and door.is_closing
 
+    @property
+    def extra_state_attributes(self) -> dict[str, str]:
+        """Expose the latest attributed history event for this door."""
+        event = self.coordinator.history_event(self._serial_number)
+        if event is None:
+            return {}
+        attributes: dict[str, str] = {"last_action_at": event.event_timestamp.isoformat()}
+        if event.actor_name is not None:
+            attributes["last_actor"] = event.actor_name
+        if event.action is not None:
+            attributes["last_action"] = event.action
+        if event.actor_source is not None:
+            attributes["last_action_source"] = event.actor_source
+        return attributes
+
     async def async_open_cover(self, **kwargs: object) -> None:
         """Request opening and begin bounded follow-up polling."""
         del kwargs
