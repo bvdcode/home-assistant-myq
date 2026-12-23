@@ -2,6 +2,16 @@
 
 <!-- version list -->
 
+## v0.2.30 (2026-12-23)
+
+Fix per-account myQ history refresh retries
+
+- Process history results independently per account
+- Stop retrying authorization failures
+- Add bounded retries for transient history errors
+- Add regression tests
+
+
 ## v0.2.29 (2026-12-22)
 
 Improve named-door push notifications and package integration
