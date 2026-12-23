@@ -208,6 +208,103 @@ async def test_failed_poll_keeps_the_latest_keypad_push(
     client.async_get_devices.assert_awaited_once()
 
 
+async def test_failed_inventory_push_still_refreshes_history(
+    command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = command_updates
+    history_event = MyQDeviceHistoryEvent(
+        "event-1",
+        datetime(2026, 12, 20, 1, 25, tzinfo=UTC),
+        "Door",
+        "Opened",
+        "Garage",
+        "garagedoor",
+        "door-1",
+        "Wall button",
+        "myQ app",
+        "user-1",
+    )
+
+    async def fail_after_push() -> MyQDevices:
+        coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "open", 102))
+        raise ClientConnectionError
+
+    client.async_get_devices.side_effect = fail_after_push
+    client.async_get_device_history.return_value = (history_event,)
+
+    with pytest.raises(UpdateFailed):
+        await coordinator._async_update_data()
+    await coordinator.hass.async_block_till_done()
+
+    client.async_get_device_history.assert_awaited_once_with("account-1", {"door-1"})
+    assert coordinator.history_event("door-1") == history_event
+
+
+async def test_failed_history_refresh_is_retried_on_next_inventory(
+    command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = command_updates
+    history_event = MyQDeviceHistoryEvent(
+        "event-1",
+        datetime(2026, 12, 20, 1, 25, tzinfo=UTC),
+        "Door",
+        "Opened",
+        "Garage",
+        "garagedoor",
+        "door-1",
+        "Wall button",
+        "myQ app",
+        "user-1",
+    )
+    client.async_get_device_history.side_effect = MyQApiError("history unavailable")
+
+    coordinator._schedule_history_refresh(("door-1",))
+    await coordinator.hass.async_block_till_done()
+
+    assert coordinator._history_pending_serials == {"door-1"}
+    assert coordinator._history_refresh_task is None
+
+    client.async_get_device_history.side_effect = None
+    client.async_get_device_history.return_value = (history_event,)
+    await coordinator._async_update_data()
+    await coordinator.hass.async_block_till_done()
+
+    assert coordinator.history_event("door-1") == history_event
+
+
+async def test_history_refresh_does_not_replace_newer_cached_event(
+    command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = command_updates
+    newer_event = MyQDeviceHistoryEvent(
+        "event-new",
+        datetime(2026, 12, 20, 1, 26, tzinfo=UTC),
+        "Door",
+        "Closed",
+        "Garage",
+        "garagedoor",
+        "door-1",
+        "Wall button",
+        "myQ app",
+        "user-1",
+    )
+    older_event = replace(
+        newer_event,
+        event_id="event-old",
+        event_timestamp=datetime(2026, 12, 20, 1, 25, tzinfo=UTC),
+        device_event="Opened",
+        actor_name="Old actor",
+    )
+    client.async_get_device_history.side_effect = [(newer_event,), (older_event,)]
+
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "open", 2))
+    await coordinator.hass.async_block_till_done()
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "closed", 3))
+    await coordinator.hass.async_block_till_done()
+
+    assert coordinator.history_event("door-1") == newer_event
+
+
 async def test_failed_poll_only_confirms_doors_with_new_pushes(
     command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
 ) -> None:

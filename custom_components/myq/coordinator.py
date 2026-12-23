@@ -250,6 +250,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
                 if len(event.candidate_serials) > 1:
                     self._publish_door_push(self.data[serial], event)
             self._push_available_doors.update(received)
+            self._schedule_history_refresh(received)
             self._failure_retry_interval = min(
                 self._failure_retry_interval * 2, MAX_UPDATE_RETRY_INTERVAL
             )
@@ -349,6 +350,8 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
             )
         except (ClientError, MyQApiError, MyQAuthenticationError, TimeoutError) as error:
             _LOGGER.debug("Unable to refresh myQ device history: %s", error)
+            self._history_pending_serials.update(serials)
+            self._history_refresh_task = None
             return
         events = tuple(event for group in history_groups for event in group)
         latest_by_serial: dict[str, MyQDeviceHistoryEvent] = {}
@@ -361,7 +364,8 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
                 latest_by_serial[serial] = event
         changed = False
         for serial, event in latest_by_serial.items():
-            if self._history_by_serial.get(serial) == event:
+            current = self._history_by_serial.get(serial)
+            if current is not None and current.event_timestamp >= event.event_timestamp:
                 continue
             self._history_by_serial[serial] = event
             changed = True
