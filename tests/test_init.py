@@ -17,6 +17,7 @@ from myqcloud import (
     MFA_METHOD_EMAIL,
     GarageDoor,
     MyQAuthenticationError,
+    MyQDeviceHistoryEvent,
     MyQDevices,
     OAuthTokens,
 )
@@ -103,6 +104,31 @@ async def test_setup_creates_cover_and_persists_refreshed_tokens(
         diagnostic_state = hass.states.get(diagnostic_entity_id)
         assert diagnostic_state is not None
         assert diagnostic_state.state == expected_state
+
+    client.async_get_device_history.return_value = (
+        MyQDeviceHistoryEvent(
+            "event-1",
+            dt_util.utcnow(),
+            "Door",
+            "Closed",
+            "Main garage",
+            "garagedoor",
+            "door-1",
+            "Wall button",
+            "wall_button",
+            None,
+        ),
+    )
+    runtime = cast(MyQRuntimeData, entry.runtime_data)
+    runtime.coordinator._schedule_history_refresh(("door-1",))
+    await hass.async_block_till_done()
+    source_sensor_id = registry.async_get_entity_id(
+        "sensor", DOMAIN, "door-1_last_activation_source"
+    )
+    assert source_sensor_id is not None
+    diagnostic_state = hass.states.get(source_sensor_id)
+    assert diagnostic_state is not None
+    assert diagnostic_state.state == "wall_button"
 
     fault_entity_id = registry.async_get_entity_id("binary_sensor", DOMAIN, "door-1_active_fault")
     assert fault_entity_id is not None

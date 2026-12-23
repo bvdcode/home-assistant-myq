@@ -21,7 +21,7 @@ from .entity import MyQEntity, myq_device_info
 from .keypad_sensor import KEYPAD_SENSORS, MyQKeypadSensor
 from .runtime import MyQConfigEntry
 
-type ValueFn = Callable[[GarageDoor], StateType]
+type ValueFn = Callable[[GarageDoor, MyQDataUpdateCoordinator], StateType]
 type ExistsFn = Callable[[GarageDoor], bool]
 
 
@@ -38,7 +38,7 @@ SENSOR_DESCRIPTIONS: tuple[MyQSensorEntityDescription, ...] = (
         key="battery_backup_state",
         translation_key="battery_backup_state",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda door: door.battery_backup_state,
+        value_fn=lambda door, _: door.battery_backup_state,
         exists_fn=lambda door: door.battery_backup_state not in {None, "none"},
     ),
     MyQSensorEntityDescription(
@@ -46,7 +46,7 @@ SENSOR_DESCRIPTIONS: tuple[MyQSensorEntityDescription, ...] = (
         translation_key="absolute_cycle_count",
         entity_category=EntityCategory.DIAGNOSTIC,
         state_class=SensorStateClass.TOTAL_INCREASING,
-        value_fn=lambda door: door.absolute_cycle_count,
+        value_fn=lambda door, _: door.absolute_cycle_count,
         exists_fn=lambda door: door.absolute_cycle_count is not None,
     ),
     MyQSensorEntityDescription(
@@ -54,15 +54,15 @@ SENSOR_DESCRIPTIONS: tuple[MyQSensorEntityDescription, ...] = (
         translation_key="service_cycle_count",
         entity_category=EntityCategory.DIAGNOSTIC,
         state_class=SensorStateClass.TOTAL_INCREASING,
-        value_fn=lambda door: door.service_cycle_count,
+        value_fn=lambda door, _: door.service_cycle_count,
         exists_fn=lambda door: door.service_cycle_count is not None,
     ),
     MyQSensorEntityDescription(
         key="last_activation_source",
         translation_key="last_activation_source",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda door: door.last_device_activation_source,
-        exists_fn=lambda door: door.last_device_activation_source is not None,
+        value_fn=lambda door, coordinator: coordinator.last_activation_source(door.serial_number),
+        exists_fn=lambda _: True,
     ),
 )
 
@@ -110,7 +110,7 @@ class MyQSensor(MyQEntity, SensorEntity):
         door = self.door
         if door is None:
             return None
-        return self.entity_description.value_fn(door)
+        return self.entity_description.value_fn(door, self.coordinator)
 
 
 class KeypadSnapshotTime(CoordinatorEntity[MyQDataUpdateCoordinator], SensorEntity):

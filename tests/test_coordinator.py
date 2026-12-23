@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aiohttp import ClientConnectionError, ClientSession
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from myqcloud import (
@@ -29,6 +29,7 @@ from custom_components.myq.const import (
     COMMAND_UPDATE_MIN_DURATION,
     COMMAND_UPDATE_TIMEOUT,
     DEFAULT_UPDATE_INTERVAL,
+    EVENT_DEVICE_HISTORY,
 )
 from custom_components.myq.coordinator import MyQDataUpdateCoordinator
 
@@ -126,6 +127,80 @@ async def test_push_refreshes_latest_device_history(
     await coordinator.hass.async_block_till_done()
 
     assert coordinator.history_event("door-1") == latest
+
+
+async def test_history_refresh_fires_each_new_history_event(
+    command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = command_updates
+    older = MyQDeviceHistoryEvent(
+        "event-1",
+        datetime(2026, 12, 20, 1, 25, tzinfo=UTC),
+        "Door",
+        "Opened",
+        "Garage",
+        "garagedoor",
+        "door-1",
+        "Old actor",
+        "remote",
+        None,
+    )
+    first_new = replace(
+        older,
+        event_id="event-2",
+        event_timestamp=datetime(2026, 12, 20, 1, 26, tzinfo=UTC),
+        device_event="Closed",
+        actor_name="Wall button",
+        actor_source="wall_button",
+    )
+    second_new = replace(
+        first_new,
+        event_id="event-3",
+        event_timestamp=datetime(2026, 12, 20, 1, 27, tzinfo=UTC),
+        device_event="Opened",
+        actor_name="Vadim",
+        actor_source="myQ App",
+    )
+    coordinator._history_by_serial["door-1"] = older
+    client.async_get_device_history.return_value = (second_new, first_new, older)
+    received: list[dict[str, object]] = []
+
+    def record(event: Event[dict[str, object]]) -> None:
+        received.append(event.data)
+
+    remove_listener = coordinator.hass.bus.async_listen(EVENT_DEVICE_HISTORY, record)
+    coordinator._schedule_history_refresh(("door-1",))
+    await coordinator.hass.async_block_till_done()
+    remove_listener()
+
+    assert [event["event_id"] for event in received] == ["event-2", "event-3"]
+    assert received[0]["action"] == "closed"
+    assert received[0]["actor_name"] == "Wall button"
+    assert received[1]["action"] == "opened"
+    assert received[1]["actor_source"] == "myQ App"
+    assert coordinator.history_event("door-1") == second_new
+    assert coordinator.last_activation_source("door-1") == "myq_app"
+
+
+async def test_history_source_overrides_inventory_activation_source(
+    command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, _ = command_updates
+    history_event = MyQDeviceHistoryEvent(
+        "event-1",
+        datetime(2026, 12, 20, 1, 25, tzinfo=UTC),
+        "Door",
+        "Closed",
+        "Garage",
+        "garagedoor",
+        "door-1",
+        "Wall button",
+        "wall_button",
+        None,
+    )
+    coordinator._history_by_serial["door-1"] = history_event
+
+    assert coordinator.last_activation_source("door-1") == "wall_button"
 
 
 @pytest.mark.parametrize(
