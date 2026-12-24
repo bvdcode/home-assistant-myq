@@ -7,7 +7,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.components.camera import Camera
 from homeassistant.components.camera.prefs import DynamicStreamSettings
 from homeassistant.components.stream import HLS_PROVIDER, Stream
 from homeassistant.components.stream.const import OUTPUT_STARTUP_TIMEOUT, RECORDER_PROVIDER
@@ -108,12 +107,12 @@ async def test_ha_playback_prepares_camera_before_opening_rtsp_source(
 
     live._target_supplier = slow_prepare
     stream = MagicMock(dynamic_stream_settings=DynamicStreamSettings(preload_stream=False))
-    with patch.object(Camera, "async_create_stream", return_value=stream):
-        playback = asyncio.create_task(entity.async_create_stream())
-        await asyncio.wait_for(entered.wait(), 1)
-        assert not playback.done()
-        release.set()
-        await playback
+    entity.stream = stream
+    playback = asyncio.create_task(entity.async_create_stream())
+    await asyncio.wait_for(entered.wait(), 1)
+    assert not playback.done()
+    release.set()
+    await playback
     async with RtspViewers() as clients:
         response = await clients.play(url)
         assert response.status == 200
@@ -130,10 +129,8 @@ async def test_hls_startup_failure_allows_preload_retries_only(
     stream = MagicMock(dynamic_stream_settings=DynamicStreamSettings(preload_stream=preload))
     url = await live.source_url(audio=True)
     open_session.side_effect = [TendStreamError("Unavailable"), open_session.return_value]
-    with (
-        patch.object(Camera, "async_create_stream", return_value=stream),
-        patch("tendcam.stream.monotonic", return_value=100) as clock,
-    ):
+    entity.stream = stream
+    with patch("tendcam.stream.monotonic", return_value=100) as clock:
         if not preload:
             with pytest.raises(HomeAssistantError) as raised:
                 await entity.async_create_stream()

@@ -32,7 +32,7 @@ require device validation.
 
 The default **Camera** entity plays video only. For sound, open the device
 page for your opener or standalone TC camera, expand the disabled entities
-and enable **Camera with audio**. Open that entity's WebRTC live view or add
+and enable **Camera with audio**. Open that entity's live view or add
 it to your dashboard. If the player is muted, select **Unmute**.
 
 If you use [Frigate](frigate.md), open the original **Camera** in WebRTC
@@ -40,12 +40,19 @@ once after enabling audio. This refreshes the go2rtc stream Frigate uses.
 **Camera with audio** registers a separate stream.
 
 Both entities share one camera session and the same snapshot. Audio is
-experimental and requires a TC camera with G.711 µ-law support and Home
-Assistant's go2rtc integration. HLS playback is video only.
+experimental and requires a TC camera with G.711 µ-law support.
 
-For sound and two-way audio, keep the original orientation of **Camera with
-audio** in Home Assistant. Rotating, flipping or mirroring the image routes
-the stream through FFmpeg, which receives only video from this source.
+If Home Assistant uses HLS, for example on a mobile network, you can still
+hear the camera with a short delay. Home Assistant's FFmpeg converts audio
+to AAC locally and copies the video without re-encoding it. Recordings made
+from **Camera with audio** also include sound. Use **Camera** for silent
+recordings.
+
+Talking requires WebRTC through go2rtc. If you only get HLS away from home,
+a [TURN relay](https://www.home-assistant.io/integrations/web_rtc/) can help
+WebRTC connect. Keep the original camera orientation for WebRTC audio.
+Rotating, flipping or mirroring the image in Home Assistant can remove the
+audio tracks from the WebRTC stream.
 
 To speak through the camera, enable **Two-way audio** under **Settings → System
 → Labs** in Home Assistant 2026.11 or later. Open **Camera with audio**,
