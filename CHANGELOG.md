@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.2.32 (2026-12-24)
+
+Support the new myQ sign-in flow and add Home Assistant examples
+
+- Complete automatic sign-in after MFA on the myQ SignInComplete page
+- Add a door history dashboard card and a Video Keypad doorbell automation
+- Explain gate detection, lighting controls and door state triggers
+
+
 ## v0.2.31 (2026-12-23)
 
 Add myQ door history events and activation source updates
