@@ -6,6 +6,12 @@ off when MyQ confirms the door is closed and on for other known positions,
 including while the door is moving. Unknown states stay unknown. An offline
 or missing door is unavailable.
 
+## Gate openers
+
+When MyQ identifies a LiftMaster opener as a gate, Home Assistant automatically
+uses the `gate` device class for its cover. The entity ID stays the same, so
+existing automations and dashboards keep working.
+
 ## Faster updates with MyQ notifications
 
 1. In the MyQ app, tap the gear icon or your initials and open **Notifications**
@@ -21,6 +27,22 @@ each garage door. See the [MyQ notification setup guide](https://support.chamber
 Home Assistant shares a device check across the cover and sensors every two
 minutes. If push is off or an event is missed, the next successful check updates
 the door state. The account list is cached for 15 minutes.
+
+### Choosing an automation trigger
+
+When you use a remote or wall button, the door may finish moving before
+Home Assistant sees `opening` or `closing`. A trigger for `open` should
+allow both `closed` and `opening` as the previous state.
+
+| Goal | Trigger |
+|---|---|
+| Turn on the lights when the door opens | Cover changes to `open` |
+| Run an action when the door closes | Cover changes to `closed` |
+| Detect an open or moving door | **Door open** binary sensor turns on |
+| Identify who operated the door | [`myq_device_history` event](#door-history) |
+
+Enable push notifications for both opening and closing to catch short
+open-and-close cycles between polls.
 
 ## After an open or close command
 
@@ -49,10 +71,34 @@ one. The attributes are `last_actor`, `last_action`, `last_action_at` and
 `last_action_source`. The `last_activation_source` sensor also follows the
 source from the latest history entry.
 
-When a new entry is discovered, the integration fires a `myq_device_history`
-Home Assistant event. Its data includes the door, action, timestamp and actor
-fields returned by MyQ. Use the event in an automation when a door movement
-needs to trigger an action immediately.
+When the integration discovers a new entry, it fires a `myq_device_history`
+event. Use `device_name`, `action` and `event_timestamp` in an automation to
+identify the movement. The `actor_name` and `actor_source` fields tell you
+who or what operated the door when MyQ provides that information.
+
+### Dashboard example
+
+Add a Markdown card to your dashboard and replace `cover.garage_door` with
+your cover's entity ID.
+
+```yaml
+type: markdown
+content: |-
+  {% set door = 'cover.garage_door' %}
+  {% set action = state_attr(door, 'last_action') %}
+  {% set at = state_attr(door, 'last_action_at') %}
+  {% set actor = state_attr(door, 'last_actor') %}
+  {% if action and at %}
+    {% set when = as_timestamp(at) | timestamp_custom('%b %d, %H:%M') %}
+    {{ action | capitalize }} {{ when }}{% if actor %} by {{ actor }}{% endif %}
+  {% else %}
+    No door history available yet.
+  {% endif %}
+```
+
+The card shows the latest action in local time, for example
+**Opened Dec 22, 17:28 by Alex**. If MyQ omits the name, the card shows
+just the action and time.
 
 ## Opener settings
 
@@ -72,6 +118,6 @@ polling schedule.
 
 ## Work light control
 
-Home Assistant shows a **Work light** switch for myQ Work Light cameras.
+On myQ Work Light cameras, use **Work light** to turn the lamp on or off.
 The **Work light** sensor on a garage door opener shows whether its built-in
 lamp is on.
