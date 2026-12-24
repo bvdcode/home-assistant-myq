@@ -6,11 +6,13 @@ from collections.abc import Callable
 
 from homeassistant.components import camera as ha_camera
 from homeassistant.components.camera import Camera, CameraEntityFeature
+from homeassistant.components.camera.const import CAMERA_STREAM_SOURCE_TIMEOUT
 from homeassistant.components.camera.prefs import (
     DynamicStreamSettings,
     get_dynamic_camera_stream_settings,
 )
-from homeassistant.components.stream import HLS_PROVIDER, Stream
+from homeassistant.components.ffmpeg import get_ffmpeg_manager
+from homeassistant.components.stream import HLS_PROVIDER, Stream, create_stream
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -18,10 +20,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.setup import async_setup_component
 from homeassistant.util.async_ import create_eager_task
 from myqcloud import GarageDoor
 from tendcam import TendStreamError
 
+from .camera_hls import HlsAudioSource
 from .camera_media import SNAPSHOT_FRAME_INTERVAL, CameraMedia
 from .camera_startup import StreamStartup
 from .const import DOMAIN
@@ -170,6 +174,8 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
         self._restore_preload = restore_preload and media.supports_stream
         self._pending_starts: set[asyncio.Task[Stream | None]] = set()
         self._startup = StreamStartup()
+        self._hls_audio: HlsAudioSource | None = None
+        self._hls_lock = asyncio.Lock()
         device = media.device
         self._attr_translation_key = _AUDIO if audio else _VIDEO
         self._attr_unique_id = f"{device.serial_number}_{self._attr_translation_key}"
@@ -283,7 +289,7 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
 
     async def _start_stream(self) -> Stream | None:
         try:
-            stream = await super().async_create_stream()
+            stream = await self._playback_stream()
             if stream is None or self._media.live is None:
                 return stream
             stream.set_update_callback(self._handle_stream_update)
@@ -303,6 +309,39 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
                 translation_key="camera_stream_failed",
             ) from error
         return stream if can_play else None
+
+    async def _playback_stream(self) -> Stream | None:
+        if not self._audio:
+            return await super().async_create_stream()
+        async with self._hls_lock:
+            if self.stream is not None:
+                return self.stream
+            async with asyncio.timeout(CAMERA_STREAM_SOURCE_TIMEOUT):
+                source = await self.stream_source()
+            if source is None:
+                return None
+            settings = await get_dynamic_camera_stream_settings(self.hass, self.entity_id)
+            if not await async_setup_component(self.hass, "ffmpeg", {}):
+                if settings.preload_stream:
+                    _LOGGER.warning(
+                        "Skipping preload for %s because FFmpeg is unavailable", self.entity_id
+                    )
+                    return None
+                raise TendStreamError("FFmpeg is unavailable")
+            audio = HlsAudioSource(get_ffmpeg_manager(self.hass).binary, source)
+            try:
+                self.stream = create_stream(
+                    self.hass,
+                    await audio.start(),
+                    options={},
+                    dynamic_stream_settings=settings,
+                    stream_label=self.entity_id,
+                )
+                self._hls_audio = audio
+                return self.stream
+            finally:
+                if self.stream is None:
+                    await audio.close()
 
     @callback
     def _handle_stream_update(self) -> None:
@@ -347,6 +386,9 @@ class MyQCameraEntity(CoordinatorEntity[MyQDataUpdateCoordinator], Camera):
         finally:
             if self._pending_starts:
                 await asyncio.gather(*self._pending_starts, return_exceptions=True)
+            if self._hls_audio is not None:
+                await self._hls_audio.close()
+                self._hls_audio = None
             if self.stream is not None:
                 stream = self.stream
                 stream.set_update_callback(lambda: None)

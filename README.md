@@ -118,8 +118,8 @@ shows whether the built-in lamp is on. Some openers also let you adjust
 
 Attached cameras appear on their opener's device page. Standalone cameras,
 including the Video Keypad, get their own device. TC cameras support experimental
-live video. Enable the optional [Camera with audio](docs/cameras.md#live-audio)
-entity to listen or talk through a supported camera. See the
+live video. Enable [Camera with audio](docs/cameras.md#live-audio) to listen
+over HLS or WebRTC. Talking through the camera requires WebRTC. See the
 [camera guide](docs/cameras.md) for snapshots, keypad battery use and LAN-only
 streaming, or [connect a garage camera to Frigate](docs/frigate.md).
 
