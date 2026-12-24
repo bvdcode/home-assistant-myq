@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v0.2.33 (2026-12-24)
+
+Add one-way audio to myQ camera streams over HLS
+
+- Enable listening over HLS and include camera audio in recordings
+- Convert audio to AAC locally while copying H.264 video without re-encoding
+- Share one camera session with two-way WebRTC and preserve timing across audio gaps
+- Keep other cameras preloading when FFmpeg is unavailable
+- Document audio playback and recording requirements
+
+
 ## v0.2.32 (2026-12-24)
 
 Support the new myQ sign-in flow and add Home Assistant examples
