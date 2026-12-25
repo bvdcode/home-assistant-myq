@@ -17,5 +17,5 @@
     "myqcloud@git+https://github.com/bvdcode/myqcloud.git@2579a9c256aff426e17268328fe2f7274b288ff8",
     "tendcam==1.0.0"
   ],
-  "version": "0.2.33"
+  "version": "0.2.34"
 }

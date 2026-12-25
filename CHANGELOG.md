@@ -2,6 +2,17 @@
 
 <!-- version list -->
 
+## v0.2.34 (2026-12-25)
+
+Add myQ door history to Home Assistant Activity
+
+- Show who operated the door and how, with filters for the cover and device
+- Restore the last action after restarts without replaying events
+- Retry delayed history per account and combine duplicate notifications
+- Explain how to find the browser sign-in callback in Chrome in the README and all 16 translations
+- Add regression tests for Activity, delayed events and restarts
+
+
 ## v0.2.33 (2026-12-24)
 
 Add one-way audio to myQ camera streams over HLS
