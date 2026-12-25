@@ -64,20 +64,31 @@ The integration can be installed through HACS as a custom repository.
    MyQ app, then select email or SMS delivery and enter the six-digit
    verification code.
 
-Browser sign-in is always available and is also offered automatically if MyQ
-blocks the automatic flow. Enter the account email address, complete
-authentication on the MyQ website, and paste the resulting
-`com.myqops://android` callback address into Home Assistant.
+### Browser sign-in
+
+You can choose **Sign in with a browser** from the start. Home Assistant
+also offers it if a Cloudflare challenge interrupts automatic sign-in.
+
+1. Enter your email if prompted, then select **Open MyQ sign-in** in Home Assistant.
+2. **Before signing in**, press **F12** in the MyQ tab in Chrome. Open
+   **Network**, enable **Preserve log**, and leave DevTools open while you
+   sign in and complete verification.
+3. In **Console**, look for `Failed to launch`. If the address is missing or
+   incomplete, switch to **Network**, filter by `callback`, and select the
+   last redirect. Look for **Location** under **Headers → Response Headers**.
+4. Copy the entire URL starting with `com.myqops://android?`, including
+   everything after the question mark. Paste it into **Callback address** in
+   the same Home Assistant sign-in attempt within 10 minutes. Keep this URL
+   private because it contains a sign-in code.
+
+If you opened DevTools too late, start a fresh attempt in Home Assistant.
+If MyQ signs you in immediately, copy the **Open MyQ sign-in** link, open
+**Network** in a blank tab, enable **Preserve log**, then paste the link
+into that tab's address bar.
 
 If MyQ shows **Access denied** after you select SMS or email verification, sign
 in to your MyQ account directly and set up a backup verification method using
 a phone number or email address. Then try signing in again from Home Assistant.
-
-If the callback address does not appear, press **F12**, open the browser
-console, and find the message that starts with
-`Failed to launch 'com.myqops://android?` and says that the scheme does not
-have a registered handler. Copy the complete `com.myqops://android?...`
-address from that message and paste it into Home Assistant.
 
 Browser sign-in completes the interactive login step. It does not bypass
 restrictions on token exchange or device API access.
