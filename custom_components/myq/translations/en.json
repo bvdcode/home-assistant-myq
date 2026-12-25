@@ -57,7 +57,7 @@
       },
       "browser": {
         "title": "Sign in with a browser",
-        "description": "[Open MyQ sign-in]({authorization_url}) in a browser and sign in with {email}. When the browser tries to open `com.myqops://android`, copy the complete callback address and paste it below. If no address appears, press F12, open the browser console, find the `Failed to launch 'com.myqops://android?...'` message, and copy the complete address from it. The link expires in 10 minutes.\n\nIf MyQ shows **Access denied** after you choose SMS or email verification, sign in to your MyQ account directly and set up a backup verification method using a phone number or email address. Then try signing in again from Home Assistant.",
+        "description": "[Open MyQ sign-in]({authorization_url}). **Before signing in**, press F12 in the MyQ tab in Chrome and enable **Network → Preserve log**. Leave DevTools open and sign in as {email}.\n\nIn **Console**, look for `Failed to launch`. If the URL is missing or incomplete, filter **Network** by `callback`, select the last redirect and check **Headers → Response Headers → Location**.\n\nPaste the full URL starting with `com.myqops://android?` below within 10 minutes. Keep it private.\n\nIf MyQ shows **Access denied** after you choose SMS or email verification, sign in to your MyQ account directly and set up a backup verification method using a phone number or email address. Then try signing in again from Home Assistant.",
         "data": {
           "callback_url": "Callback address"
         }

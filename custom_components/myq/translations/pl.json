@@ -57,7 +57,7 @@
       },
       "browser": {
         "title": "Zaloguj się przez przeglądarkę",
-        "description": "[Otwórz stronę logowania MyQ]({authorization_url}) w przeglądarce i zaloguj się jako {email}. Gdy przeglądarka spróbuje otworzyć `com.myqops://android`, skopiuj pełny adres zwrotny i wklej go poniżej. Jeśli adres się nie pojawi, naciśnij F12, otwórz konsolę przeglądarki, znajdź komunikat `Failed to launch 'com.myqops://android?...'` i skopiuj z niego pełny adres. Link wygasa po 10 minutach.\n\nJeśli po wybraniu weryfikacji przez SMS lub e-mail MyQ wyświetli komunikat **Access denied**, zaloguj się bezpośrednio na konto MyQ i ustaw numer telefonu lub adres e-mail jako zapasową metodę weryfikacji. Następnie spróbuj zalogować się ponownie z Home Assistant.",
+        "description": "[Otwórz stronę logowania MyQ]({authorization_url}). **Przed zalogowaniem** naciśnij F12 na karcie MyQ w Chrome i włącz **Network → Preserve log**. Pozostaw narzędzia dla deweloperów otwarte i zaloguj się na konto {email}.\n\nW **Console** znajdź komunikat `Failed to launch`. Jeśli nie widzisz pełnego adresu, wpisz `callback` w filtrze na karcie **Network**, wybierz ostatnie przekierowanie i sprawdź **Headers → Response Headers → Location**.\n\nW ciągu 10 minut wklej poniżej pełny adres zaczynający się od `com.myqops://android?`. Nikomu go nie udostępniaj.\n\nJeśli po wybraniu weryfikacji przez SMS lub e-mail MyQ wyświetli komunikat **Access denied**, zaloguj się bezpośrednio na konto MyQ i ustaw numer telefonu lub adres e-mail jako zapasową metodę weryfikacji. Następnie spróbuj zalogować się ponownie z Home Assistant.",
         "data": {
           "callback_url": "Adres zwrotny"
         }

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aiohttp import ClientConnectionError, ClientSession
-from homeassistant.core import Event, HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from myqcloud import (
@@ -165,6 +165,7 @@ async def test_history_refresh_fires_each_new_history_event(
     client.async_get_device_history.return_value = (second_new, first_new, older)
     received: list[dict[str, object]] = []
 
+    @callback
     def record(event: Event[dict[str, object]]) -> None:
         received.append(event.data)
 

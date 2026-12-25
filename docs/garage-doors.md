@@ -66,15 +66,29 @@ it receives a notification or you request a manual update.
 
 ## Door history
 
+Open **Activity** and filter by the garage door or its cover to see entries
+such as **Opened by Alex via myQ**. The name comes from MyQ history. MyQ may
+list the account owner for a command sent by a Home Assistant automation.
+Home Assistant keeps its own record of which automation ran.
+
+When a door opens, closes or stops, the integration requests history for the
+affected doors together, once per account. If the action is missing, it checks
+again after about 5 and 20 seconds, stopping as soon as the action appears.
+Repeated notifications for the same position during those 20 seconds share
+the same checks. There is no periodic history poll.
+
 The cover exposes the latest history entry in its attributes when MyQ reports
 one. The attributes are `last_actor`, `last_action`, `last_action_at` and
-`last_action_source`. The `last_activation_source` sensor also follows the
-source from the latest history entry.
+`last_action_source`. Home Assistant restores the last saved action locally
+on restart without requesting history or firing the event again. Until new
+history arrives, the `last_activation_source` sensor gives priority to the
+source currently reported by the opener.
 
 When the integration discovers a new entry, it fires a `myq_device_history`
-event. Use `device_name`, `action` and `event_timestamp` in an automation to
-identify the movement. The `actor_name` and `actor_source` fields tell you
-who or what operated the door when MyQ provides that information.
+event. Use `entity_id` or `device_id` to match a registered door. The event
+includes `device_name`, `action` and `event_timestamp` (the time reported by
+MyQ). The `actor_name` and `actor_source` fields tell you who or what operated
+the door when MyQ provides that information.
 
 ### Dashboard example
 

@@ -57,7 +57,7 @@
       },
       "browser": {
         "title": "Aanmelden met een browser",
-        "description": "[Open de MyQ-aanmeldpagina]({authorization_url}) in een browser en meld je aan met {email}. Wanneer de browser `com.myqops://android` probeert te openen, kopieer je het volledige callback-adres en plak je het hieronder. Verschijnt er geen adres, druk dan op F12, open de browserconsole, zoek het bericht `Failed to launch 'com.myqops://android?...'` en kopieer daaruit het volledige adres. De link verloopt na 10 minuten.\n\nAls MyQ na het kiezen van verificatie via sms of e-mail **Access denied** toont, meld je dan rechtstreeks aan bij je MyQ-account en stel een telefoonnummer of e-mailadres in als reserveverificatiemethode. Probeer daarna opnieuw in te loggen vanuit Home Assistant.",
+        "description": "[Open de MyQ-aanmeldpagina]({authorization_url}). Druk **voordat je je aanmeldt** op F12 op het MyQ-tabblad in Chrome en schakel **Network → Preserve log** in. Laat de ontwikkelaarstools open en meld je aan met {email}.\n\nZoek in **Console** naar `Failed to launch`. Zie je het volledige adres niet? Filter dan in **Network** op `callback`, selecteer de laatste omleiding en kijk onder **Headers → Response Headers → Location**.\n\nPlak hieronder binnen 10 minuten het volledige adres dat begint met `com.myqops://android?`. Deel het met niemand.\n\nAls MyQ na het kiezen van verificatie via sms of e-mail **Access denied** toont, meld je dan rechtstreeks aan bij je MyQ-account en stel een telefoonnummer of e-mailadres in als reserveverificatiemethode. Probeer daarna opnieuw in te loggen vanuit Home Assistant.",
         "data": {
           "callback_url": "Callback-adres"
         }
