@@ -23,7 +23,7 @@ The integration provides:
 - a door-open binary sensor for Alarmo and other sensor-based automations;
 - vacation mode, work-light, fault, cycle-count, and activation diagnostics
   when provided by MyQ;
-- [door history](docs/garage-doors.md#door-history) with a
+- [door history](docs/garage-doors.md#door-history) in Home Assistant Activity and a
   [dashboard example](docs/garage-doors.md#dashboard-example);
 - snapshots from attached and standalone cameras and experimental live video for TC cameras;
 - experimental [Video Keypad doorbell events](docs/cameras.md#video-keypad-doorbell) for automations;

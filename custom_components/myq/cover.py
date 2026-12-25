@@ -10,10 +10,12 @@ from homeassistant.components.cover import (
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import ExtraStoredData, RestoredExtraData, RestoreEntity
 from myqcloud import GarageDoor, MyQApiError, MyQError
 
 from .const import DOMAIN
 from .coordinator import MyQDataUpdateCoordinator
+from .door_history import restored_event
 from .entity import MyQEntity
 from .runtime import MyQConfigEntry
 
@@ -31,7 +33,7 @@ async def async_setup_entry(
     async_add_entities(MyQGarageDoor(coordinator, door) for door in coordinator.data.values())
 
 
-class MyQGarageDoor(MyQEntity, CoverEntity):
+class MyQGarageDoor(MyQEntity, CoverEntity, RestoreEntity):
     """Expose door movement with provisional state after an accepted command."""
 
     _attr_device_class = CoverDeviceClass.GARAGE
@@ -43,6 +45,24 @@ class MyQGarageDoor(MyQEntity, CoverEntity):
         if door.is_gate:
             self._attr_device_class = CoverDeviceClass.GATE
             self._attr_translation_key = "gate"
+
+    async def async_added_to_hass(self) -> None:
+        """Restore history without changing the live door position."""
+        await super().async_added_to_hass()
+        stored = await self.async_get_last_extra_data()
+        if stored is None or (door := self.door) is None:
+            return
+        if event := restored_event(door, stored.as_dict()):
+            self.coordinator.async_restore_history(self._serial_number, event)
+
+    @property
+    def extra_restore_state_data(self) -> ExtraStoredData | None:
+        """Keep the last reported action tied to the same door and account."""
+        if (door := self.door) is None or not (attributes := self.extra_state_attributes):
+            return None
+        return RestoredExtraData(
+            {"account_id": door.account_id, "serial_number": self._serial_number, **attributes}
+        )
 
     @property
     def available(self) -> bool:

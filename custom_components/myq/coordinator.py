@@ -4,12 +4,14 @@ import logging
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from time import monotonic
+from time import monotonic, time
 from typing import Literal, assert_never
 
 from aiohttp import ClientError
+from homeassistant.const import ATTR_DEVICE_ID, ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util.signal_type import SignalType
@@ -38,6 +40,7 @@ from .const import (
     EVENT_DEVICE_HISTORY,
     MAX_UPDATE_RETRY_INTERVAL,
 )
+from .door_history import HistoryFollowUp, activation_source
 from .keypad_diagnostics import KeypadDiagnostics
 from .runtime import MyQConfigEntry, MyQCoordinatorData
 
@@ -89,6 +92,8 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         self._inventory_requested_at: Mapping[str, float] = {}
         self._door_push_events: dict[str, DoorPushEvent] = {}
         self._history_by_serial: dict[str, MyQDeviceHistoryEvent] = {}
+        self._restored_history: dict[str, MyQDeviceHistoryEvent] = {}
+        self._history_follow_up = HistoryFollowUp(hass, self._schedule_history_refresh)
         self._history_pending_serials: set[str] = set()
         self._history_retry_at: dict[str, float] = {}
         self._history_retry_intervals: dict[str, timedelta] = {}
@@ -139,6 +144,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
 
     async def async_shutdown(self) -> None:
         """Release keypad diagnostics and scheduled device updates."""
+        self._history_follow_up.clear()
         if self._history_refresh_task is not None:
             self._history_refresh_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -150,19 +156,27 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
 
     def history_event(self, serial_number: str) -> MyQDeviceHistoryEvent | None:
         """Return the latest history event retained for a door."""
-        return self._history_by_serial.get(serial_number)
+        return self._history_by_serial.get(serial_number) or self._restored_history.get(
+            serial_number
+        )
+
+    @callback
+    def async_restore_history(self, serial: str, event: MyQDeviceHistoryEvent) -> None:
+        """Restore display attributes separately from this session's published events."""
+        if serial not in self._history_by_serial:
+            self._restored_history[serial] = event
+            self.async_update_listeners()
 
     def last_activation_source(self, serial_number: str) -> str | None:
         """Return the latest source reported by history or device discovery."""
-        history = self._history_by_serial.get(serial_number)
-        if history is not None and (source := history.actor_source) is not None:
-            if source.casefold() == "myq app":
-                return "myq_app"
-            return source
         door = self.data.get(serial_number)
         if door is None:
             return None
-        return door.last_device_activation_source
+        return activation_source(
+            door,
+            self._history_by_serial.get(serial_number),
+            self._restored_history.get(serial_number),
+        )
 
     @callback
     def _async_refresh_finished(self) -> None:
@@ -208,7 +222,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
 
     @callback
     def async_apply_door_push(self, event: DoorPushEvent) -> None:
-        """Apply a recent notification without issuing or rescheduling a cloud request."""
+        """Apply a recent notification without rescheduling the inventory poll."""
         serial = _match_push_serial(event, self.data)
         if serial is None:
             return
@@ -227,7 +241,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         self._publish_door_push(door, event)
         if self._inventory_in_progress:
             return
-        self._schedule_history_refresh((serial,))
+        self._refresh_after_pushes({serial: event})
 
     def _publish_door_push(self, door: GarageDoor, event: DoorPushEvent) -> None:
         serial = door.serial_number
@@ -266,7 +280,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
                 if len(event.candidate_serials) > 1:
                     self._publish_door_push(self.data[serial], event)
             self._push_available_doors.update(received)
-            self._schedule_history_refresh(received)
+            self._refresh_after_pushes(received)
             self._failure_retry_interval = min(
                 self._failure_retry_interval * 2, MAX_UPDATE_RETRY_INTERVAL
             )
@@ -287,23 +301,9 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         self._register_preview_owners()
         self.lights = {light.serial_number: light for light in devices.lights}
         data = {door.serial_number: door for door in devices.doors}
+        previous_requests = self._inventory_requested_at
         self._reconcile_door_pushes(data, devices.requested_at_by_account, pushes_at_request)
-        self._history_by_serial = {
-            serial: event for serial, event in self._history_by_serial.items() if serial in data
-        }
-        changed_serials = tuple(
-            serial
-            for serial, door in data.items()
-            if (previous := previous_data.get(serial)) is not None
-            and previous.door_state != door.door_state
-        )
-        history_serials = set(changed_serials)
-        history_serials.update(
-            serial
-            for serial, event in self._door_push_events.items()
-            if event is not pushes_at_request.get(serial) and serial in data
-        )
-        self._schedule_history_refresh(history_serials)
+        self._refresh_after_inventory(data, previous_data, previous_requests, pushes_at_request)
         now = monotonic()
         for serial_number, command in pending_at_request.items():
             if self._pending_commands.get(serial_number) is not command:
@@ -334,6 +334,46 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
                 and door.online is not False
             ):
                 doors[serial] = replace(door, door_state=event.state)
+
+    def _refresh_after_inventory(
+        self,
+        data: MyQCoordinatorData,
+        previous_data: MyQCoordinatorData,
+        previous_requests: Mapping[str, float],
+        pushes_at_request: Mapping[str, DoorPushEvent],
+    ) -> None:
+        received = {
+            serial: event
+            for serial, event in self._door_push_events.items()
+            if event is not pushes_at_request.get(serial) and serial in data
+        }
+        observed_at = time()
+        for serial, previous in previous_data.items():
+            door = data.get(serial)
+            if door is None or door.account_id != previous.account_id:
+                self._history_follow_up.discard(serial)
+                self._history_pending_serials.discard(serial)
+                self._history_by_serial.pop(serial, None)
+                self._restored_history.pop(serial, None)
+            elif serial not in received and previous.door_state != door.door_state:
+                self._expect_history(
+                    serial, door.door_state, observed_at, previous_requests.get(door.account_id)
+                )
+        self._refresh_after_pushes(received)
+
+    def _expect_history(
+        self, serial: str, state: str | None, observed_at: float, since: float | None = None
+    ) -> None:
+        if self._history_follow_up.expect(serial, state, observed_at, poll_since=since):
+            self._history_pending_serials.add(serial)
+        else:
+            self._history_pending_serials.discard(serial)
+
+    def _refresh_after_pushes(self, pushes: Mapping[str, DoorPushEvent]) -> None:
+        for serial, push in pushes.items():
+            if not self._history_follow_up.is_duplicate(serial, push.state, push.sent_at):
+                self._expect_history(serial, push.state, push.sent_at)
+        self._schedule_history_refresh(())
 
     def _schedule_history_refresh(self, serials: Collection[str]) -> None:
         self._history_pending_serials.update(serials)
@@ -367,6 +407,8 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
     ) -> None:
         if isinstance(error, (MyQAuthenticationError, MyQForbiddenError)):
             _LOGGER.debug("Unable to refresh myQ device history: %s", error)
+            for serial in serials - self._history_pending_serials:
+                self._history_follow_up.discard(serial)
             self._history_retry_at.pop(account_id, None)
             self._history_retry_intervals.pop(account_id, None)
             return
@@ -387,7 +429,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
 
     async def _async_fetch_history(
         self, serials_by_account: Mapping[str, set[str]]
-    ) -> list[MyQDeviceHistoryEvent]:
+    ) -> dict[str, list[MyQDeviceHistoryEvent]]:
         history_groups = await asyncio.gather(
             *(
                 self.client.async_get_device_history(account_id, account_serials)
@@ -395,71 +437,61 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
             ),
             return_exceptions=True,
         )
-        events: list[MyQDeviceHistoryEvent] = []
+        histories: dict[str, list[MyQDeviceHistoryEvent]] = {}
         for account_id, history_group in zip(serials_by_account, history_groups, strict=True):
+            serials = {
+                serial
+                for serial in serials_by_account[account_id]
+                if (door := self.data.get(serial)) and door.account_id == account_id
+            }
             if isinstance(history_group, BaseException):
                 if isinstance(history_group, asyncio.CancelledError):
                     raise history_group
-                self._handle_history_error(
-                    account_id, serials_by_account[account_id], history_group
-                )
+                self._handle_history_error(account_id, serials, history_group)
                 continue
             self._history_retry_at.pop(account_id, None)
             self._history_retry_intervals.pop(account_id, None)
-            events.extend(history_group)
-        return events
+            histories.update({serial: [] for serial in serials})
+            for event in history_group:
+                if (
+                    (serial_number := event.device_serial_number) is not None
+                    and serial_number in serials
+                    and event.action is not None
+                ):
+                    histories[serial_number].append(event)
+        return histories
 
     async def _async_refresh_history(self) -> None:
         await asyncio.sleep(0)
         serials_by_account = self._history_due_serials_by_account()
-        serials = set().union(*serials_by_account.values())
-        self._history_pending_serials.difference_update(serials)
-        if not serials_by_account:
-            self._history_refresh_task = None
-            return
-        events = await self._async_fetch_history(serials_by_account)
-        latest_by_serial, new_events = self._select_history_events(events, serials)
-
-        changed = False
-        for serial, event in latest_by_serial.items():
-            current = self._history_by_serial.get(serial)
-            if current is not None and current.event_timestamp >= event.event_timestamp:
+        movements = {
+            serial: self._history_follow_up.latest(serial)
+            for serials in serials_by_account.values()
+            for serial in serials
+        }
+        self._history_pending_serials.difference_update(movements)
+        histories = await self._async_fetch_history(serials_by_account)
+        new_events: list[tuple[str, MyQDeviceHistoryEvent]] = []
+        for serial, events in histories.items():
+            events = self._history_follow_up.select(
+                serial,
+                movements[serial],
+                events,
+                live=self._history_by_serial.get(serial),
+                restored=self._restored_history.get(serial),
+            )
+            if not events:
                 continue
-            self._history_by_serial[serial] = event
-            changed = True
-        if changed:
+            self._restored_history.pop(serial, None)
+            self._history_by_serial[serial] = events[-1]
+            new_events.extend((serial, event) for event in events)
+        if new_events:
             self.async_update_listeners()
         for serial, event in new_events:
             self._fire_history_event(serial, event)
         self._history_refresh_task = None
         if self._history_pending_serials:
             self._schedule_history_refresh(())
-
-    def _select_history_events(
-        self, events: Collection[MyQDeviceHistoryEvent], serials: set[str]
-    ) -> tuple[dict[str, MyQDeviceHistoryEvent], list[tuple[str, MyQDeviceHistoryEvent]]]:
-        events_by_serial: dict[str, list[MyQDeviceHistoryEvent]] = {}
-        for event in events:
-            serial = event.device_serial_number
-            if serial not in serials or event.action is None:
-                continue
-            events_by_serial.setdefault(serial, []).append(event)
-
-        latest_by_serial: dict[str, MyQDeviceHistoryEvent] = {}
-        new_events: list[tuple[str, MyQDeviceHistoryEvent]] = []
-        for serial, serial_events in events_by_serial.items():
-            serial_events.sort(key=lambda event: event.event_timestamp)
-            latest_by_serial[serial] = serial_events[-1]
-            current = self._history_by_serial.get(serial)
-            if current is None:
-                new_events.append((serial, serial_events[-1]))
-                continue
-            new_events.extend(
-                (serial, event)
-                for event in serial_events
-                if event.event_timestamp > current.event_timestamp
-            )
-        return latest_by_serial, new_events
 
     def _fire_history_event(self, serial_number: str, event: MyQDeviceHistoryEvent) -> None:
         door = self.data.get(serial_number)
@@ -468,9 +500,16 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         device_name = event.device_name
         if device_name is None:
             device_name = door.name
+        registry = er.async_get(self.hass)
+        target: dict[str, str] = {}
+        if entity_id := registry.async_get_entity_id("cover", DOMAIN, serial_number):
+            target[ATTR_ENTITY_ID] = entity_id
+            if (entry := registry.async_get(entity_id)) and entry.device_id:
+                target[ATTR_DEVICE_ID] = entry.device_id
         self.hass.bus.async_fire(
             EVENT_DEVICE_HISTORY,
             {
+                **target,
                 "account_id": door.account_id,
                 "device_serial_number": serial_number,
                 "device_name": device_name,
