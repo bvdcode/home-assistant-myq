@@ -5,7 +5,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from time import monotonic, time
-from typing import Literal, assert_never
+from typing import Literal, NoReturn, assert_never
 
 from aiohttp import ClientError
 from homeassistant.const import ATTR_DEVICE_ID, ATTR_ENTITY_ID
@@ -260,40 +260,7 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
         pending_at_request = self._pending_commands.copy()
         pushes_at_request = self._door_push_events.copy()
         previous_data = self.data or {}
-        self._inventory_in_progress = True
-        try:
-            devices = await self.client.async_get_devices()
-        except MyQAuthenticationError as error:
-            self._stop_command_updates(pending_at_request)
-            raise ConfigEntryAuthFailed(
-                translation_domain=DOMAIN,
-                translation_key="invalid_auth",
-            ) from error
-        except (ClientError, MyQApiError, TimeoutError) as error:
-            self._stop_command_updates(pending_at_request)
-            received = {
-                serial: event
-                for serial, event in self._door_push_events.items()
-                if event is not pushes_at_request.get(serial)
-            }
-            for serial, event in received.items():
-                if len(event.candidate_serials) > 1:
-                    self._publish_door_push(self.data[serial], event)
-            self._push_available_doors.update(received)
-            self._refresh_after_pushes(received)
-            self._failure_retry_interval = min(
-                self._failure_retry_interval * 2, MAX_UPDATE_RETRY_INTERVAL
-            )
-            retry_after = self._failure_retry_interval.total_seconds()
-            if isinstance(error, MyQRateLimitError):
-                retry_after = max(retry_after, error.retry_after)
-            raise UpdateFailed(
-                translation_domain=DOMAIN,
-                translation_key="update_failed",
-                retry_after=retry_after,
-            ) from error
-        finally:
-            self._inventory_in_progress = False
+        devices = await self._async_get_devices(pending_at_request, pushes_at_request)
         self._failure_retry_interval = DEFAULT_UPDATE_INTERVAL
         devices = self._resolve_camera_models(devices)
         self.cameras = {camera.serial_number: camera for camera in devices.standalone_cameras}
@@ -311,6 +278,56 @@ class MyQDataUpdateCoordinator(DataUpdateCoordinator[MyQCoordinatorData]):
             self._advance_command(serial_number, command, data, now)
         self._update_command_interval()
         return data
+
+    async def _async_get_devices(
+        self,
+        pending_at_request: dict[str, _PendingCommand],
+        pushes_at_request: Mapping[str, DoorPushEvent],
+    ) -> MyQDevices:
+        """Fetch the inventory and translate transport failures for the coordinator."""
+        self._inventory_in_progress = True
+        try:
+            return await self.client.async_get_devices()
+        except MyQAuthenticationError as error:
+            self._stop_command_updates(pending_at_request)
+            raise ConfigEntryAuthFailed(
+                translation_domain=DOMAIN,
+                translation_key="invalid_auth",
+            ) from error
+        except (ClientError, MyQApiError, TimeoutError) as error:
+            self._handle_inventory_failure(error, pending_at_request, pushes_at_request)
+        finally:
+            self._inventory_in_progress = False
+
+    def _handle_inventory_failure(
+        self,
+        error: ClientError | MyQApiError | TimeoutError,
+        pending_at_request: dict[str, _PendingCommand],
+        pushes_at_request: Mapping[str, DoorPushEvent],
+    ) -> NoReturn:
+        """Keep usable push state while reporting a failed inventory refresh."""
+        self._stop_command_updates(pending_at_request)
+        received = {
+            serial: event
+            for serial, event in self._door_push_events.items()
+            if event is not pushes_at_request.get(serial)
+        }
+        for serial, event in received.items():
+            if len(event.candidate_serials) > 1:
+                self._publish_door_push(self.data[serial], event)
+        self._push_available_doors.update(received)
+        self._refresh_after_pushes(received)
+        self._failure_retry_interval = min(
+            self._failure_retry_interval * 2, MAX_UPDATE_RETRY_INTERVAL
+        )
+        retry_after = self._failure_retry_interval.total_seconds()
+        if isinstance(error, MyQRateLimitError):
+            retry_after = max(retry_after, error.retry_after)
+        raise UpdateFailed(
+            translation_domain=DOMAIN,
+            translation_key="update_failed",
+            retry_after=retry_after,
+        ) from error
 
     def _reconcile_door_pushes(
         self,

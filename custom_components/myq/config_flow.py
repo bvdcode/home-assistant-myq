@@ -32,7 +32,7 @@ from .config_flow_forms import (
 )
 from .const import CONF_CAMERA_LAN_ONLY, CONF_EMAIL, CONF_MFA_METHOD, DEFAULT_MFA_METHOD, DOMAIN
 from .runtime import MyQConfigData, MyQConfigEntry, tokens_to_data
-from .sign_in import MyQSignIn
+from .sign_in import LoginAttempt, MyQSignIn
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -200,13 +200,9 @@ class MyQConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             attempt = await self._sign_in.async_start(
                 self._required_email(), password_input["password"], self._required_mfa_method()
             )
-            if attempt.tokens is not None:
-                return await self._async_finish(attempt.tokens)
-            if attempt.browser_url is not None:
-                return await self.async_step_browser()
-            if attempt.error is None:
-                return await self._async_mfa_step(mfa_step_id, None)
-            errors["base"] = attempt.error
+            if result := await self._async_handle_attempt(attempt, mfa_step_id):
+                return result
+            errors["base"] = attempt.error or "unknown"
 
         return self.async_show_form(
             step_id=step_id,
@@ -228,10 +224,8 @@ class MyQConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["base"] = "invalid_mfa"
             else:
                 attempt = await self._sign_in.async_submit_mfa(code)
-                if attempt.tokens is not None:
-                    return await self._async_finish(attempt.tokens)
-                if attempt.browser_url is not None:
-                    return await self.async_step_browser()
+                if result := await self._async_handle_attempt(attempt):
+                    return result
                 errors["base"] = attempt.error or "unknown"
 
         return self.async_show_form(
@@ -239,6 +233,18 @@ class MyQConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=MFA_SCHEMA,
             errors=errors,
         )
+
+    async def _async_handle_attempt(
+        self, attempt: LoginAttempt, mfa_step_id: str | None = None
+    ) -> ConfigFlowResult | None:
+        """Continue a sign-in flow from one normalized attempt result."""
+        if attempt.tokens is not None:
+            return await self._async_finish(attempt.tokens)
+        if attempt.browser_url is not None:
+            return await self.async_step_browser()
+        if mfa_step_id is not None and attempt.error is None:
+            return await self._async_mfa_step(mfa_step_id, None)
+        return None
 
     async def _async_finish(self, tokens: OAuthTokens) -> ConfigFlowResult:
         email_address = self._required_email()
