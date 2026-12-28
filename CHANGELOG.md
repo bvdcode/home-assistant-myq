@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.2.36 (2026-12-28)
+
+Add the published myqcloud diagnostic fix
+
+- Pin Home Assistant to myqcloud commit 68316dd901f58865ce5213f46981b23837863700
+- Keep test requirements aligned with the integration dependency
+- Include privacy-preserving normalized door-state hints for ignored push notifications
+
+
 ## v0.2.35 (2026-12-28)
 
 Add diagnostics for unrecognized myQ push notifications
