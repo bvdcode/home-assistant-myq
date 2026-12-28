@@ -44,6 +44,21 @@ allow both `closed` and `opening` as the previous state.
 Enable push notifications for both opening and closing to catch short
 open-and-close cycles between polls.
 
+### Push diagnostics
+
+If a notification is missed, temporarily enable DEBUG logging for the push
+decoder and reproduce the movement:
+
+```yaml
+logger:
+  logs:
+    myqcloud.push_receiver: debug
+```
+
+The diagnostic entry contains the notification type and field names without
+the account, device serial, notification text or token values. Disable this
+logger after collecting the entry.
+
 ## After an open or close command
 
 When MyQ accepts an open command for a closed door, the cover immediately shows
