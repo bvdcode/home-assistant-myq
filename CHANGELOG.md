@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v0.2.35 (2026-12-28)
+
+Add diagnostics for unrecognized myQ push notifications
+
+- Add privacy-preserving DEBUG summaries for unsupported push schemas
+- Pin the updated myqcloud decoder and document the logger configuration
+- Simplify authentication transitions and inventory error handling
+
+
 ## v0.2.34 (2026-12-25)
 
 Add myQ door history to Home Assistant Activity
