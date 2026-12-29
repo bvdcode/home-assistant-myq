@@ -31,6 +31,8 @@ _VIDEO_INPUT = (
     "1",
     "-rtsp_transport",
     "tcp",
+    "-allowed_media_types",
+    "video",
     "-analyzeduration",
     "500000",
     "-i",
