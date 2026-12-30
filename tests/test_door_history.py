@@ -1,5 +1,6 @@
 """Door movement, native Activity filtering and restart behavior."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 from dataclasses import replace
 from datetime import timedelta
@@ -23,7 +24,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.integration_platform import async_process_integration_platforms
 from homeassistant.util import dt as dt_util
-from myqcloud import MyQDeviceHistoryEvent, MyQDevices
+from myqcloud import MyQApiError, MyQDeviceHistoryEvent, MyQDevices
 from myqcloud.exceptions import MyQForbiddenError
 from myqcloud.push_receiver import DoorPushEvent
 from pytest_homeassistant_custom_component.common import (
@@ -111,7 +112,7 @@ async def test_late_history_after_poll_does_not_wait_for_next_movement(
         event_timestamp=dt_util.utcnow() - timedelta(seconds=22),
     )
     old = replace(opening, event_timestamp=opening.event_timestamp - timedelta(minutes=70))
-    coordinator.async_restore_history(DOOR.serial_number, old)
+    coordinator.door_history.async_restore(DOOR.serial_number, old)
     coordinator.data = {DOOR.serial_number: replace(DOOR, door_state="open")}
     client.async_get_devices = AsyncMock(
         side_effect=[MyQDevices((replace(DOOR, door_state="closing"),)), MyQDevices((DOOR,))]
@@ -128,7 +129,7 @@ async def test_late_history_after_poll_does_not_wait_for_next_movement(
     assert client.async_get_device_history.await_count == 2
     assert not events
     await _tick(coordinator.hass, freezer, 15)
-    assert coordinator.history_event(DOOR.serial_number) == closing
+    assert coordinator.door_history.latest_event(DOOR.serial_number) == closing
     assert [event.data["event_id"] for event in events] == ["close-1"]
     assert client.async_get_devices.await_count == 2
     assert client.async_get_device_history.await_count == 3
@@ -153,7 +154,7 @@ async def test_first_push_does_not_replay_an_old_action(
     coordinator.async_apply_door_push(_push())
     await coordinator.hass.async_block_till_done()
     assert not events
-    assert coordinator.history_event(DOOR.serial_number) is None
+    assert coordinator.door_history.latest_event(DOOR.serial_number) is None
     await _tick(coordinator.hass, freezer, 5)
     await _tick(coordinator.hass, freezer, 60)
     assert [event.data["event_id"] for event in events] == ["open-1"]
@@ -174,8 +175,8 @@ async def test_restored_attributes_do_not_replay_activity_from_before_restart(
         device_event="Closed",
         event_timestamp=start - timedelta(minutes=5),
     )
-    coordinator.async_restore_history(DOOR.serial_number, saved)
-    assert coordinator.history_event(DOOR.serial_number) == saved
+    coordinator.door_history.async_restore(DOOR.serial_number, saved)
+    assert coordinator.door_history.latest_event(DOOR.serial_number) == saved
     await _tick(coordinator.hass, freezer, 30)
     client.async_get_device_history.return_value = (_opened(), before_restart, saved)
     coordinator.async_apply_door_push(_push())
@@ -194,7 +195,7 @@ async def test_recent_pre_restart_action_cannot_confirm_a_new_push(
     saved = replace(
         previous, event_id="saved", event_timestamp=dt_util.utcnow() - timedelta(minutes=2)
     )
-    coordinator.async_restore_history(DOOR.serial_number, saved)
+    coordinator.door_history.async_restore(DOOR.serial_number, saved)
     await _tick(coordinator.hass, freezer, 30)
     client.async_get_device_history.side_effect = [(previous,), (_opened(), previous)]
     coordinator.async_apply_door_push(_push())
@@ -224,9 +225,9 @@ async def test_activation_source_after_restart(
         DOOR, door_state=position, last_device_activation_source=source
     )
     saved = _opened()
-    coordinator.async_restore_history(DOOR.serial_number, saved)
-    assert coordinator.last_activation_source(DOOR.serial_number) == expected
-    assert coordinator.history_event(DOOR.serial_number) == saved
+    coordinator.door_history.async_restore(DOOR.serial_number, saved)
+    assert coordinator.door_history.last_activation_source(DOOR.serial_number) == expected
+    assert coordinator.door_history.latest_event(DOOR.serial_number) == saved
 
 
 @pytest.mark.parametrize("together", [False, True])
@@ -260,7 +261,7 @@ async def test_late_opening_is_published_once_before_closing(
         await _tick(coordinator.hass, freezer, 5)
     await _tick(coordinator.hass, freezer, 30)
     assert [event.data["event_id"] for event in events] == ["open-1", "close-1"]
-    assert coordinator.history_event(DOOR.serial_number) == closed
+    assert coordinator.door_history.latest_event(DOOR.serial_number) == closed
     assert client.async_get_device_history.await_count == (4 if together else 5)
 
 
@@ -387,10 +388,92 @@ async def test_new_movement_while_history_is_in_flight(
     await coordinator.hass.async_block_till_done()
     await _tick(coordinator.hass, freezer, 30)
     assert client.async_get_device_history.await_count == 2
-    assert coordinator.history_event(DOOR.serial_number) == closed
+    assert coordinator.door_history.latest_event(DOOR.serial_number) == closed
     assert [event.data["action"] for event in events] == (
         ["closed"] if stale else ["opened", "closed"]
     )
+
+
+@pytest.mark.parametrize("reported", [False, True])
+async def test_retry_after_failed_read_publishes_only_the_tracked_movement(
+    history: tuple[MyQDataUpdateCoordinator, MagicMock],
+    freezer: FrozenDateTimeFactory,
+    events: list[Event],
+    reported: bool,
+) -> None:
+    coordinator, client = history
+    client.async_get_devices = AsyncMock(
+        return_value=MyQDevices((replace(DOOR, door_state="closing"),))
+    )
+    opened = _opened()
+    old = replace(
+        opened, event_id="old", event_timestamp=opened.event_timestamp - timedelta(hours=5)
+    )
+
+    async def fail_during_poll(account: str, serials: set[str]) -> None:
+        await coordinator.async_refresh()
+        raise MyQApiError("history unavailable")
+
+    client.async_get_device_history.side_effect = fail_during_poll
+    coordinator.async_apply_door_push(_push())
+    await coordinator.hass.async_block_till_done()
+    client.async_get_device_history.side_effect = None
+    client.async_get_device_history.return_value = (opened, old) if reported else (old,)
+    freezer.tick(timedelta(minutes=3))
+    await coordinator.async_refresh()
+    await coordinator.hass.async_block_till_done()
+
+    assert client.async_get_device_history.await_count == 2
+    assert [event.data["event_id"] for event in events] == (["open-1"] if reported else [])
+    assert coordinator.door_history.latest_event(DOOR.serial_number) == (
+        opened if reported else None
+    )
+
+
+async def test_unexpected_history_error_is_reported_without_blocking_shutdown(
+    history: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = history
+    error = ValueError("unexpected history")
+    client.async_get_device_history.side_effect = error
+    loop = coordinator.hass.loop
+    report = MagicMock()
+    previous_handler = loop.get_exception_handler()
+    loop.set_exception_handler(report)
+    try:
+        coordinator.async_apply_door_push(_push())
+        await coordinator.hass.async_block_till_done()
+    finally:
+        loop.set_exception_handler(previous_handler)
+    report.assert_called_once()
+    assert report.call_args.args[1]["exception"] is error
+
+    with patch.object(coordinator.keypad_diagnostics, "async_shutdown") as shutdown:
+        await coordinator.async_shutdown()
+    shutdown.assert_awaited_once()
+
+
+async def test_inventory_finishing_after_shutdown_does_not_read_history(
+    history: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = history
+    requested = asyncio.Event()
+    respond = asyncio.Event()
+
+    async def fetch() -> MyQDevices:
+        requested.set()
+        await respond.wait()
+        return MyQDevices((replace(DOOR, door_state="open"),))
+
+    client.async_get_devices = fetch
+    refresh = coordinator.hass.async_create_task(coordinator.async_refresh())
+    await requested.wait()
+    await coordinator.async_shutdown()
+    respond.set()
+    await refresh
+    await coordinator.hass.async_block_till_done()
+
+    client.async_get_device_history.assert_not_awaited()
 
 
 @pytest.mark.parametrize("forbidden", [False, True])

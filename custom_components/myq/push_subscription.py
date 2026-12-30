@@ -60,11 +60,11 @@ class MyQPushSubscription:
         self._session = session
         self._client = client
         self._on_event = on_event
+        self._retry = _INITIAL_RETRY
 
     async def async_run(self) -> None:
         """Connect in the background and renew the same recipient periodically."""
         registration: _Registration | None = None
-        retry = _INITIAL_RETRY
         while True:
             try:
                 if registration is None:
@@ -85,15 +85,15 @@ class MyQPushSubscription:
                 await self._async_listen(registration)
             except _PUSH_ERRORS as error:
                 delay = (
-                    max(retry, error.retry_after) if isinstance(error, MyQRateLimitError) else retry
+                    max(self._retry, error.retry_after)
+                    if isinstance(error, MyQRateLimitError)
+                    else self._retry
                 )
                 _LOGGER.debug(
                     "myQ push disconnected (%s). Retry in %.0fs", type(error).__name__, delay
                 )
                 await asyncio.sleep(delay)
-                retry = min(retry * 2, _MAX_RETRY)
-            else:
-                retry = _INITIAL_RETRY
+                self._retry = min(self._retry * 2, _MAX_RETRY)
 
     @staticmethod
     def _renew_in(registration: _Registration) -> float:
@@ -112,6 +112,7 @@ class MyQPushSubscription:
                     )
                 registration["registered_at"] = time()
                 await self._store.async_save(registration)
+            self._retry = _INITIAL_RETRY
             done, _pending = await asyncio.wait(
                 listener.tasks,
                 timeout=self._renew_in(registration),

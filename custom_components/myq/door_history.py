@@ -166,7 +166,7 @@ class HistoryFollowUp:
                 and event.event_timestamp > restored.event_timestamp
             ]
         events.sort(key=lambda event: event.event_timestamp)
-        matched = movement is None or (bool(events) and movement.matches(events[-1]))
+        matched = movement is not None and bool(events) and movement.matches(events[-1])
         if (
             not matched
             and movement is not None
