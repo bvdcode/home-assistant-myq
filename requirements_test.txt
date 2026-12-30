@@ -5,5 +5,5 @@ myqcloud @ git+https://github.com/bvdcode/myqcloud.git@68316dd901f58865ce5213f46
 PyTurboJPEG==2.6.1
 pytest-homeassistant-custom-component==0.13.348
 ruff==0.17.8
-tendcam==1.0.0
+tendcam==1.0.1
 types-protobuf==7.37.0.20261218
