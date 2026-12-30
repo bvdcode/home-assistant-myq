@@ -53,6 +53,7 @@ class DoorHistoryUpdater:
         self._retry_at: dict[str, float] = {}
         self._retry_intervals: dict[str, timedelta] = {}
         self._refresh_task: asyncio.Task[None] | None = None
+        self._closed = False
 
     def latest_event(self, serial: str) -> MyQDeviceHistoryEvent | None:
         """Return the latest history event retained for a door."""
@@ -102,6 +103,7 @@ class DoorHistoryUpdater:
 
     async def async_shutdown(self) -> None:
         """Cancel scheduled checks and wait for the running refresh to stop."""
+        self._closed = True
         self._follow_up.clear()
         if self._refresh_task is not None:
             self._refresh_task.cancel()
@@ -125,7 +127,7 @@ class DoorHistoryUpdater:
 
     def _schedule_refresh(self, serials: Collection[str]) -> None:
         self._pending_serials.update(serials)
-        if not self._due_serials_by_account():
+        if self._closed or not self._due_serials_by_account():
             return
         if self._refresh_task is None or self._refresh_task.done():
             self._refresh_task = self._hass.async_create_task(
@@ -150,6 +152,14 @@ class DoorHistoryUpdater:
         return serials_by_account
 
     async def _async_refresh(self) -> None:
+        try:
+            await self._async_publish_due()
+        finally:
+            self._refresh_task = None
+        if self._pending_serials:
+            self._schedule_refresh(())
+
+    async def _async_publish_due(self) -> None:
         await asyncio.sleep(0)
         serials_by_account = self._due_serials_by_account()
         movements = {
@@ -177,9 +187,6 @@ class DoorHistoryUpdater:
             self._on_change()
         for serial, event in new_events:
             self._fire_event(serial, event)
-        self._refresh_task = None
-        if self._pending_serials:
-            self._schedule_refresh(())
 
     async def _async_fetch(
         self, serials_by_account: Mapping[str, set[str]]

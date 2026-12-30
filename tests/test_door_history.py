@@ -1,5 +1,6 @@
 """Door movement, native Activity filtering and restart behavior."""
 
+import asyncio
 from collections.abc import AsyncGenerator
 from dataclasses import replace
 from datetime import timedelta
@@ -427,6 +428,52 @@ async def test_retry_after_failed_read_publishes_only_the_tracked_movement(
     assert coordinator.door_history.latest_event(DOOR.serial_number) == (
         opened if reported else None
     )
+
+
+async def test_unexpected_history_error_is_reported_without_blocking_shutdown(
+    history: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = history
+    error = ValueError("unexpected history")
+    client.async_get_device_history.side_effect = error
+    loop = coordinator.hass.loop
+    report = MagicMock()
+    previous_handler = loop.get_exception_handler()
+    loop.set_exception_handler(report)
+    try:
+        coordinator.async_apply_door_push(_push())
+        await coordinator.hass.async_block_till_done()
+    finally:
+        loop.set_exception_handler(previous_handler)
+    report.assert_called_once()
+    assert report.call_args.args[1]["exception"] is error
+
+    with patch.object(coordinator.keypad_diagnostics, "async_shutdown") as shutdown:
+        await coordinator.async_shutdown()
+    shutdown.assert_awaited_once()
+
+
+async def test_inventory_finishing_after_shutdown_does_not_read_history(
+    history: tuple[MyQDataUpdateCoordinator, MagicMock],
+) -> None:
+    coordinator, client = history
+    requested = asyncio.Event()
+    respond = asyncio.Event()
+
+    async def fetch() -> MyQDevices:
+        requested.set()
+        await respond.wait()
+        return MyQDevices((replace(DOOR, door_state="open"),))
+
+    client.async_get_devices = fetch
+    refresh = coordinator.hass.async_create_task(coordinator.async_refresh())
+    await requested.wait()
+    await coordinator.async_shutdown()
+    respond.set()
+    await refresh
+    await coordinator.hass.async_block_till_done()
+
+    client.async_get_device_history.assert_not_awaited()
 
 
 @pytest.mark.parametrize("forbidden", [False, True])
