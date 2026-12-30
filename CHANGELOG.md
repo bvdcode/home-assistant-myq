@@ -2,6 +2,18 @@
 
 <!-- version list -->
 
+## v0.2.38 (2026-12-30)
+
+Restore push updates faster and fix door history edge cases
+
+- Reset the push reconnect delay after a successful connection
+- Keep increasing the delay while the connection or myQ registration fails
+- Do not publish old door history after a failed read
+- Stop door history completely when the integration unloads
+- Move door history and camera model handling out of the coordinator
+- Add tests for push reconnects and door history failures
+
+
 ## v0.2.37 (2026-12-30)
 
 Update tendcam for standard RTSP audio (#59)
