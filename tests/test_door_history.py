@@ -23,7 +23,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.integration_platform import async_process_integration_platforms
 from homeassistant.util import dt as dt_util
-from myqcloud import MyQDeviceHistoryEvent, MyQDevices
+from myqcloud import MyQApiError, MyQDeviceHistoryEvent, MyQDevices
 from myqcloud.exceptions import MyQForbiddenError
 from myqcloud.push_receiver import DoorPushEvent
 from pytest_homeassistant_custom_component.common import (
@@ -390,6 +390,42 @@ async def test_new_movement_while_history_is_in_flight(
     assert coordinator.door_history.latest_event(DOOR.serial_number) == closed
     assert [event.data["action"] for event in events] == (
         ["closed"] if stale else ["opened", "closed"]
+    )
+
+
+@pytest.mark.parametrize("reported", [False, True])
+async def test_retry_after_failed_read_publishes_only_the_tracked_movement(
+    history: tuple[MyQDataUpdateCoordinator, MagicMock],
+    freezer: FrozenDateTimeFactory,
+    events: list[Event],
+    reported: bool,
+) -> None:
+    coordinator, client = history
+    client.async_get_devices = AsyncMock(
+        return_value=MyQDevices((replace(DOOR, door_state="closing"),))
+    )
+    opened = _opened()
+    old = replace(
+        opened, event_id="old", event_timestamp=opened.event_timestamp - timedelta(hours=5)
+    )
+
+    async def fail_during_poll(account: str, serials: set[str]) -> None:
+        await coordinator.async_refresh()
+        raise MyQApiError("history unavailable")
+
+    client.async_get_device_history.side_effect = fail_during_poll
+    coordinator.async_apply_door_push(_push())
+    await coordinator.hass.async_block_till_done()
+    client.async_get_device_history.side_effect = None
+    client.async_get_device_history.return_value = (opened, old) if reported else (old,)
+    freezer.tick(timedelta(minutes=3))
+    await coordinator.async_refresh()
+    await coordinator.hass.async_block_till_done()
+
+    assert client.async_get_device_history.await_count == 2
+    assert [event.data["event_id"] for event in events] == (["open-1"] if reported else [])
+    assert coordinator.door_history.latest_event(DOOR.serial_number) == (
+        opened if reported else None
     )
 
 

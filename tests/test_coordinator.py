@@ -347,12 +347,15 @@ async def test_failed_history_refresh_is_retried_on_next_inventory(
     client.async_get_device_history.side_effect = MyQApiError("history unavailable")
 
     with patch("custom_components.myq.door_history_updater.monotonic", return_value=0):
-        coordinator.door_history._schedule_refresh(("door-1",))
+        coordinator.async_apply_door_push(
+            DoorPushEvent("door-1", "account-1", "open", history_event.event_timestamp.timestamp())
+        )
         await coordinator.hass.async_block_till_done()
 
     assert coordinator.door_history._pending_serials == {"door-1"}
     assert coordinator.door_history._refresh_task is None
 
+    client.async_get_devices.return_value = MyQDevices((replace(DOOR, door_state="open"),))
     client.async_get_device_history.side_effect = None
     client.async_get_device_history.return_value = (history_event,)
     with patch(
