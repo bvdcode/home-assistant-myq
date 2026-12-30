@@ -111,7 +111,7 @@ async def test_late_history_after_poll_does_not_wait_for_next_movement(
         event_timestamp=dt_util.utcnow() - timedelta(seconds=22),
     )
     old = replace(opening, event_timestamp=opening.event_timestamp - timedelta(minutes=70))
-    coordinator.async_restore_history(DOOR.serial_number, old)
+    coordinator.door_history.async_restore(DOOR.serial_number, old)
     coordinator.data = {DOOR.serial_number: replace(DOOR, door_state="open")}
     client.async_get_devices = AsyncMock(
         side_effect=[MyQDevices((replace(DOOR, door_state="closing"),)), MyQDevices((DOOR,))]
@@ -128,7 +128,7 @@ async def test_late_history_after_poll_does_not_wait_for_next_movement(
     assert client.async_get_device_history.await_count == 2
     assert not events
     await _tick(coordinator.hass, freezer, 15)
-    assert coordinator.history_event(DOOR.serial_number) == closing
+    assert coordinator.door_history.latest_event(DOOR.serial_number) == closing
     assert [event.data["event_id"] for event in events] == ["close-1"]
     assert client.async_get_devices.await_count == 2
     assert client.async_get_device_history.await_count == 3
@@ -153,7 +153,7 @@ async def test_first_push_does_not_replay_an_old_action(
     coordinator.async_apply_door_push(_push())
     await coordinator.hass.async_block_till_done()
     assert not events
-    assert coordinator.history_event(DOOR.serial_number) is None
+    assert coordinator.door_history.latest_event(DOOR.serial_number) is None
     await _tick(coordinator.hass, freezer, 5)
     await _tick(coordinator.hass, freezer, 60)
     assert [event.data["event_id"] for event in events] == ["open-1"]
@@ -174,8 +174,8 @@ async def test_restored_attributes_do_not_replay_activity_from_before_restart(
         device_event="Closed",
         event_timestamp=start - timedelta(minutes=5),
     )
-    coordinator.async_restore_history(DOOR.serial_number, saved)
-    assert coordinator.history_event(DOOR.serial_number) == saved
+    coordinator.door_history.async_restore(DOOR.serial_number, saved)
+    assert coordinator.door_history.latest_event(DOOR.serial_number) == saved
     await _tick(coordinator.hass, freezer, 30)
     client.async_get_device_history.return_value = (_opened(), before_restart, saved)
     coordinator.async_apply_door_push(_push())
@@ -194,7 +194,7 @@ async def test_recent_pre_restart_action_cannot_confirm_a_new_push(
     saved = replace(
         previous, event_id="saved", event_timestamp=dt_util.utcnow() - timedelta(minutes=2)
     )
-    coordinator.async_restore_history(DOOR.serial_number, saved)
+    coordinator.door_history.async_restore(DOOR.serial_number, saved)
     await _tick(coordinator.hass, freezer, 30)
     client.async_get_device_history.side_effect = [(previous,), (_opened(), previous)]
     coordinator.async_apply_door_push(_push())
@@ -224,9 +224,9 @@ async def test_activation_source_after_restart(
         DOOR, door_state=position, last_device_activation_source=source
     )
     saved = _opened()
-    coordinator.async_restore_history(DOOR.serial_number, saved)
-    assert coordinator.last_activation_source(DOOR.serial_number) == expected
-    assert coordinator.history_event(DOOR.serial_number) == saved
+    coordinator.door_history.async_restore(DOOR.serial_number, saved)
+    assert coordinator.door_history.last_activation_source(DOOR.serial_number) == expected
+    assert coordinator.door_history.latest_event(DOOR.serial_number) == saved
 
 
 @pytest.mark.parametrize("together", [False, True])
@@ -260,7 +260,7 @@ async def test_late_opening_is_published_once_before_closing(
         await _tick(coordinator.hass, freezer, 5)
     await _tick(coordinator.hass, freezer, 30)
     assert [event.data["event_id"] for event in events] == ["open-1", "close-1"]
-    assert coordinator.history_event(DOOR.serial_number) == closed
+    assert coordinator.door_history.latest_event(DOOR.serial_number) == closed
     assert client.async_get_device_history.await_count == (4 if together else 5)
 
 
@@ -387,7 +387,7 @@ async def test_new_movement_while_history_is_in_flight(
     await coordinator.hass.async_block_till_done()
     await _tick(coordinator.hass, freezer, 30)
     assert client.async_get_device_history.await_count == 2
-    assert coordinator.history_event(DOOR.serial_number) == closed
+    assert coordinator.door_history.latest_event(DOOR.serial_number) == closed
     assert [event.data["action"] for event in events] == (
         ["closed"] if stale else ["opened", "closed"]
     )

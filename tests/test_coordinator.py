@@ -126,7 +126,7 @@ async def test_push_refreshes_latest_device_history(
     coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "open", 2))
     await coordinator.hass.async_block_till_done()
 
-    assert coordinator.history_event("door-1") == latest
+    assert coordinator.door_history.latest_event("door-1") == latest
 
 
 async def test_history_refresh_fires_each_new_history_event(
@@ -161,7 +161,12 @@ async def test_history_refresh_fires_each_new_history_event(
         actor_name="Vadim",
         actor_source="myQ App",
     )
-    coordinator._history_by_serial["door-1"] = older
+    client.async_get_device_history.return_value = (older,)
+    coordinator.async_apply_door_push(
+        DoorPushEvent("door-1", "account-1", "open", older.event_timestamp.timestamp())
+    )
+    await coordinator.hass.async_block_till_done()
+    assert coordinator.door_history.latest_event("door-1") == older
     client.async_get_device_history.return_value = (second_new, first_new, older)
     received: list[dict[str, object]] = []
 
@@ -170,7 +175,9 @@ async def test_history_refresh_fires_each_new_history_event(
         received.append(event.data)
 
     remove_listener = coordinator.hass.bus.async_listen(EVENT_DEVICE_HISTORY, record)
-    coordinator._schedule_history_refresh(("door-1",))
+    coordinator.async_apply_door_push(
+        DoorPushEvent("door-1", "account-1", "closed", first_new.event_timestamp.timestamp())
+    )
     await coordinator.hass.async_block_till_done()
     remove_listener()
 
@@ -179,14 +186,14 @@ async def test_history_refresh_fires_each_new_history_event(
     assert received[0]["actor_name"] == "Wall button"
     assert received[1]["action"] == "opened"
     assert received[1]["actor_source"] == "myQ App"
-    assert coordinator.history_event("door-1") == second_new
-    assert coordinator.last_activation_source("door-1") == "myq_app"
+    assert coordinator.door_history.latest_event("door-1") == second_new
+    assert coordinator.door_history.last_activation_source("door-1") == "myq_app"
 
 
 async def test_history_source_overrides_inventory_activation_source(
     command_updates: tuple[MyQDataUpdateCoordinator, MagicMock],
 ) -> None:
-    coordinator, _ = command_updates
+    coordinator, client = command_updates
     history_event = MyQDeviceHistoryEvent(
         "event-1",
         datetime(2026, 12, 20, 1, 25, tzinfo=UTC),
@@ -199,9 +206,13 @@ async def test_history_source_overrides_inventory_activation_source(
         "wall_button",
         None,
     )
-    coordinator._history_by_serial["door-1"] = history_event
+    client.async_get_device_history.return_value = (history_event,)
+    coordinator.async_apply_door_push(
+        DoorPushEvent("door-1", "account-1", "closed", history_event.event_timestamp.timestamp())
+    )
+    await coordinator.hass.async_block_till_done()
 
-    assert coordinator.last_activation_source("door-1") == "wall_button"
+    assert coordinator.door_history.last_activation_source("door-1") == "wall_button"
 
 
 @pytest.mark.parametrize(
@@ -314,7 +325,7 @@ async def test_failed_inventory_push_still_refreshes_history(
     await coordinator.hass.async_block_till_done()
 
     client.async_get_device_history.assert_awaited_once_with("account-1", {"door-1"})
-    assert coordinator.history_event("door-1") == history_event
+    assert coordinator.door_history.latest_event("door-1") == history_event
 
 
 async def test_failed_history_refresh_is_retried_on_next_inventory(
@@ -335,23 +346,23 @@ async def test_failed_history_refresh_is_retried_on_next_inventory(
     )
     client.async_get_device_history.side_effect = MyQApiError("history unavailable")
 
-    with patch("custom_components.myq.coordinator.monotonic", return_value=0):
-        coordinator._schedule_history_refresh(("door-1",))
+    with patch("custom_components.myq.door_history_updater.monotonic", return_value=0):
+        coordinator.door_history._schedule_refresh(("door-1",))
         await coordinator.hass.async_block_till_done()
 
-    assert coordinator._history_pending_serials == {"door-1"}
-    assert coordinator._history_refresh_task is None
+    assert coordinator.door_history._pending_serials == {"door-1"}
+    assert coordinator.door_history._refresh_task is None
 
     client.async_get_device_history.side_effect = None
     client.async_get_device_history.return_value = (history_event,)
     with patch(
-        "custom_components.myq.coordinator.monotonic",
+        "custom_components.myq.door_history_updater.monotonic",
         return_value=DEFAULT_UPDATE_INTERVAL.total_seconds(),
     ):
         await coordinator._async_update_data()
         await coordinator.hass.async_block_till_done()
 
-    assert coordinator.history_event("door-1") == history_event
+    assert coordinator.door_history.latest_event("door-1") == history_event
 
 
 async def test_history_refresh_keeps_success_when_another_account_fails(
@@ -380,12 +391,14 @@ async def test_history_refresh_keeps_success_when_another_account_fails(
         return (history_event,)
 
     client.async_get_device_history.side_effect = get_history
-    coordinator._schedule_history_refresh(("door-1", "door-2"))
+    pushed_at = history_event.event_timestamp.timestamp()
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "open", pushed_at))
+    coordinator.async_apply_door_push(DoorPushEvent("door-2", "account-2", "open", pushed_at))
     await coordinator.hass.async_block_till_done()
 
-    assert coordinator.history_event("door-1") == history_event
-    assert coordinator.history_event("door-2") is None
-    assert coordinator._history_pending_serials == set()
+    assert coordinator.door_history.latest_event("door-1") == history_event
+    assert coordinator.door_history.latest_event("door-2") is None
+    assert coordinator.door_history._pending_serials == set()
 
 
 async def test_forbidden_history_refresh_is_not_retried(
@@ -394,13 +407,13 @@ async def test_forbidden_history_refresh_is_not_retried(
     coordinator, client = command_updates
     client.async_get_device_history.side_effect = MyQForbiddenError("history forbidden")
 
-    coordinator._schedule_history_refresh(("door-1",))
+    coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "closed", 2))
     await coordinator.hass.async_block_till_done()
     await coordinator._async_update_data()
     await coordinator.hass.async_block_till_done()
 
     client.async_get_device_history.assert_awaited_once_with("account-1", {"door-1"})
-    assert coordinator._history_pending_serials == set()
+    assert coordinator.door_history._pending_serials == set()
 
 
 async def test_history_refresh_does_not_replace_newer_cached_event(
@@ -433,7 +446,7 @@ async def test_history_refresh_does_not_replace_newer_cached_event(
     coordinator.async_apply_door_push(DoorPushEvent("door-1", "account-1", "closed", 3))
     await coordinator.hass.async_block_till_done()
 
-    assert coordinator.history_event("door-1") == newer_event
+    assert coordinator.door_history.latest_event("door-1") == newer_event
 
 
 async def test_failed_poll_only_confirms_doors_with_new_pushes(

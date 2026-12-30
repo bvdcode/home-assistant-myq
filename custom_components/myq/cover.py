@@ -53,7 +53,7 @@ class MyQGarageDoor(MyQEntity, CoverEntity, RestoreEntity):
         if stored is None or (door := self.door) is None:
             return
         if event := restored_event(door, stored.as_dict()):
-            self.coordinator.async_restore_history(self._serial_number, event)
+            self.coordinator.door_history.async_restore(self._serial_number, event)
 
     @property
     def extra_restore_state_data(self) -> ExtraStoredData | None:
@@ -100,7 +100,7 @@ class MyQGarageDoor(MyQEntity, CoverEntity, RestoreEntity):
     @property
     def extra_state_attributes(self) -> dict[str, str]:
         """Expose the latest attributed history event for this door."""
-        event = self.coordinator.history_event(self._serial_number)
+        event = self.coordinator.door_history.latest_event(self._serial_number)
         if event is None:
             return {}
         attributes: dict[str, str] = {"last_action_at": event.event_timestamp.isoformat()}

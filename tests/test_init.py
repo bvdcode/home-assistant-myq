@@ -120,7 +120,9 @@ async def test_setup_creates_cover_and_persists_refreshed_tokens(
         ),
     )
     runtime = cast(MyQRuntimeData, entry.runtime_data)
-    runtime.coordinator._schedule_history_refresh(("door-1",))
+    runtime.coordinator.async_apply_door_push(
+        DoorPushEvent("door-1", "account-1", "closed", dt_util.utcnow().timestamp())
+    )
     await hass.async_block_till_done()
     source_sensor_id = registry.async_get_entity_id(
         "sensor", DOMAIN, "door-1_last_activation_source"

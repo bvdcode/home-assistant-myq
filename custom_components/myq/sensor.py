@@ -61,7 +61,9 @@ SENSOR_DESCRIPTIONS: tuple[MyQSensorEntityDescription, ...] = (
         key="last_activation_source",
         translation_key="last_activation_source",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda door, coordinator: coordinator.last_activation_source(door.serial_number),
+        value_fn=lambda door, coordinator: coordinator.door_history.last_activation_source(
+            door.serial_number
+        ),
         exists_fn=lambda _: True,
     ),
 )

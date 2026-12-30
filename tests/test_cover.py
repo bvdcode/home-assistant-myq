@@ -94,7 +94,7 @@ def test_cover_maps_door_state(
 
 def test_cover_exposes_latest_history_attributes() -> None:
     entity, coordinator = _entity("closed")
-    coordinator.history_event.return_value = MyQDeviceHistoryEvent(
+    coordinator.door_history.latest_event.return_value = MyQDeviceHistoryEvent(
         "event-1",
         datetime(2026, 12, 20, 1, 25, 37, tzinfo=UTC),
         "Door",
@@ -221,7 +221,7 @@ def _entity(state: str) -> tuple[MyQGarageDoor, MagicMock]:
     coordinator = MagicMock()
     coordinator.data = {door.serial_number: door}
     coordinator.command_motion.return_value = None
-    coordinator.history_event.return_value = None
+    coordinator.door_history.latest_event.return_value = None
     coordinator.client.async_open_door = AsyncMock()
     coordinator.client.async_close_door = AsyncMock()
     coordinator.async_schedule_command_updates = MagicMock()
