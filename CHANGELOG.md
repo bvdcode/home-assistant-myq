@@ -2,6 +2,16 @@
 
 <!-- version list -->
 
+## v0.2.37 (2026-12-30)
+
+Update tendcam for standard RTSP audio (#59)
+
+- Pin tendcam to 1.0.1
+- Restrict FFmpeg RTSP input to video
+
+Co-authored-by: JQuantAnalytics <115501859+JQuantAnalytics@users.noreply.github.com>
+
+
 ## v0.2.36 (2026-12-28)
 
 Add the published myqcloud diagnostic fix
