@@ -14,7 +14,7 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/bvdcode/home-assistant-myq/issues",
   "requirements": [
-    "myqcloud@git+https://github.com/bvdcode/myqcloud.git@68316dd901f58865ce5213f46981b23837863700",
+    "myqcloud@git+https://github.com/bvdcode/myqcloud.git@f537a35fb5c9093c45341d7b2cd91af2a3505eca",
     "tendcam==1.0.1"
   ],
   "version": "0.2.38"
