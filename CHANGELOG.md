@@ -2,6 +2,14 @@
 
 <!-- version list -->
 
+## v0.2.39 (2026-12-31)
+
+Stop push notifications promptly when the integration unloads
+
+- Update myqcloud to stop waiting for Google to confirm the closed connection
+- Reload the integration without the 10-second delay and unload warning
+
+
 ## v0.2.38 (2026-12-30)
 
 Restore push updates faster and fix door history edge cases
